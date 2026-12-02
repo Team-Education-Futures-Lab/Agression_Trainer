@@ -154,7 +154,7 @@ services:
     expose:
       - "8002"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8002/feedback/health"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8002/feedback/health"]
       interval: 10s
       timeout: 5s
       retries: 3
