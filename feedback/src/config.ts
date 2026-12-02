@@ -14,6 +14,14 @@ function intEnv(key: string, fallback: number): number {
     return n;
 }
 
+function boolEnv(key: string, fallback: boolean): boolean {
+    const val = process.env[key]?.trim().toLowerCase();
+    if (!val) return fallback;
+    if (val === "true"  || val === "1") return true;
+    if (val === "false" || val === "0") return false;
+    throw new Error(`Environment variable ${key} must be true or false, got: "${process.env[key]}"`);
+}
+
 function enumEnv<T extends string>(key: string, allowed: T[], fallback: T): T {
     const val = process.env[key];
     if (!val) return fallback;
@@ -68,6 +76,13 @@ export interface FeedbackConfig {
     ollamaModel:         string;
     ollamaTimeoutMs:     number;
     /**
+     * Whether thinking-capable models (e.g. gemma4) may run their reasoning
+     * phase before answering. Off by default: reasoning adds 1,000–2,500+
+     * hidden tokens, during which nothing is streamed, and regularly exceeds
+     * ollamaTimeoutMs. Ignored by models without reasoning (e.g. llama3.2).
+     */
+    ollamaThink:         boolean;
+    /**
      * When set, the exact SHA-256 digest the Ollama model manifest must match.
      * Format: `sha256:<64 hex chars>`.
      * When null, digest verification is skipped (development only).
@@ -91,6 +106,7 @@ export function loadConfig(): FeedbackConfig {
         ollamaHost:          process.env["OLLAMA_HOST"]  ?? "http://ollama:11434",
         ollamaModel:         process.env["OLLAMA_MODEL"] ?? "llama3.2",
         ollamaTimeoutMs:     intEnv("OLLAMA_TIMEOUT_MS", 120_000),
+        ollamaThink:         boolEnv("OLLAMA_THINK", false),
         ollamaModelDigest:   digestEnv("OLLAMA_MODEL_DIGEST"),
         ollamaPullTimeoutMs: intEnv("OLLAMA_PULL_TIMEOUT_MS", 600_000),
     };
