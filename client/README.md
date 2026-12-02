@@ -10,7 +10,7 @@ The client builds four separate entry points. Each is a self-contained React app
 
 | URL         | File            | Purpose                                                                                                                                                        |
 |-------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `/`         | `index.html`    | Debug harness — raw session controls for integration testing. Allows connecting as admin, watching frames and transcript arrive, and forcing clip transitions. |
+| `/`         | `index.html`    | Homepage with tabs: **Debug** (debug harness — raw session controls for integration testing), **Admin** (scenario builder) and **Dev tools** (only when devtools are enabled). The **Demo openen** button on the right opens `/demo.html` in a new window. Tab is kept in the URL hash (`#debug`, `#admin`, `#devtools`). |
 | `/demo`     | `demo.html`     | Student-facing session player. Two-phase flow per clip: watch the clip, then respond during a countdown. The entry point used in actual classroom sessions.    |
 | `/admin`    | `admin.html`    | Scenario Builder — upload and manage scenarios. Requires an admin login (JWT obtained via `POST /auth/login`).                                                 |
 | `/devtools` | `devtools.html` | Development-only database management UI. **Only compiled when `VITE_DEV_TOOLS=true` at build time.** Never deploy a build with this flag set.                  |
