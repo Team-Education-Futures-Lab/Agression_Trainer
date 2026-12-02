@@ -335,7 +335,7 @@ export function BuilderForm({ authToken, username, onLogout }: BuilderFormProps)
     const [targetAudience,     setTargetAudience]     = useState("");
     const [clips,              setClips]              = useState<ClipForm[]>([makeEmptyClip()]);
     const [errors,             setErrors]             = useState<string[]>([]);
-    const [generating,         setGenerating]         = useState(false);
+    const [busy,               setBusy]               = useState<"upload" | "zip" | null>(null);
     const [banner,             setBanner]             = useState<Banner | null>(null);
     const errorBoxRef = useRef<HTMLDivElement | null>(null);
 
@@ -368,7 +368,7 @@ export function BuilderForm({ authToken, username, onLogout }: BuilderFormProps)
             return;
         }
         setErrors([]);
-        setGenerating(true);
+        setBusy("upload");
         try {
             const metadata = serialise(
                 scenarioId, title, description, language, entryClip,
@@ -410,7 +410,7 @@ export function BuilderForm({ authToken, username, onLogout }: BuilderFormProps)
         } catch (err) {
             setBanner({ kind: "error", message: `Upload failed: ${String(err instanceof Error ? err.message : err)}` });
         } finally {
-            setGenerating(false);
+            setBusy(null);
         }
     };
 
@@ -425,7 +425,7 @@ export function BuilderForm({ authToken, username, onLogout }: BuilderFormProps)
             return;
         }
         setErrors([]);
-        setGenerating(true);
+        setBusy("zip");
         try {
             const metadata = serialise(
                 scenarioId, title, description, language, entryClip,
@@ -445,11 +445,11 @@ export function BuilderForm({ authToken, username, onLogout }: BuilderFormProps)
             a.href = url; a.download = `${scenarioId.trim()}.zip`; a.click();
             URL.revokeObjectURL(url);
         } finally {
-            setGenerating(false);
+            setBusy(null);
         }
     };
 
-    const submitLabel = generating ? "Uploading…" : "Upload to server";
+    const generating = busy !== null;
 
     const clipIds = clips.map(c => c.clip_id.trim()).filter(Boolean);
 
@@ -545,7 +545,7 @@ export function BuilderForm({ authToken, username, onLogout }: BuilderFormProps)
                         onClick={() => void handleUpload()}
                         disabled={generating}
                     >
-                        {submitLabel}
+                        {busy === "upload" ? "Uploading…" : "Upload to server"}
                     </button>
 
                     <button
@@ -553,12 +553,12 @@ export function BuilderForm({ authToken, username, onLogout }: BuilderFormProps)
                         onClick={() => void handleZip()}
                         disabled={generating}
                     >
-                        Generate & download zip
+                        {busy === "zip" ? "Collecting files…" : "Generate & download zip"}
                     </button>
 
                     {generating && (
                         <span style={{ color: "#888", fontSize: "12px" }}>
-                            Working…
+                            {busy === "upload" ? "Uploading to server…" : "Reading video files…"}
                         </span>
                     )}
                 </div>
