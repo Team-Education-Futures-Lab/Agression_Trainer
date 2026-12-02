@@ -4,8 +4,8 @@
 // Auth gate: username + password login via POST /auth/login.
 // Token stored in component state only (not localStorage) — a page reload
 // requires re-login, which is the correct behaviour for a sensitive tool.
-// The server URL is persisted in sessionStorage so it survives React re-renders
-// within the same browser tab but is cleared when the tab is closed.
+// The server URL comes from the VITE_APP_HTTP_URL build arg (config.ts), the
+// same App container the rest of the client talks to.
 //
 // Supports two output modes once logged in:
 //   1. Upload to server — POST /scenarios with multipart/form-data + JWT.
@@ -20,6 +20,7 @@ import { Section } from "./FieldRow.tsx";
 import { FieldRow } from "./FieldRow.tsx";
 import { TagInput } from "./TagInput.tsx";
 import { ClipCard } from "./ClipCard.tsx";
+import { APP_HTTP_URL } from "../config.ts";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -173,30 +174,14 @@ interface AuthState {
 // ─── Root component ───────────────────────────────────────────────────────────
 
 export function ScenarioBuilder() {
-    // Server URL persisted in sessionStorage — survives re-renders within the
-    // same browser tab but clears when the tab is closed. Deliberately NOT
-    // localStorage to avoid stale URLs persisting across different school days.
-    const [serverUrl, setServerUrl] = useState<string>(
-        () => sessionStorage.getItem("ar_admin_server_url") ?? ""
-    );
     const [auth, setAuth]       = useState<AuthState | null>(null);
     const [loginError, setLoginError] = useState<string>("");
     const [loginUsername, setLoginUsername] = useState("");
     const [loginPassword, setLoginPassword] = useState("");
     const [loginPending,  setLoginPending]  = useState(false);
 
-    const handleServerUrlChange = (url: string) => {
-        setServerUrl(url);
-        sessionStorage.setItem("ar_admin_server_url", url);
-    };
-
     const handleLogin = async () => {
         setLoginError("");
-        const url = serverUrl.trim().replace(/\/$/, "");
-        if (!url) {
-            setLoginError("Enter the server URL before logging in.");
-            return;
-        }
         if (!loginUsername.trim()) {
             setLoginError("Username is required.");
             return;
@@ -207,7 +192,7 @@ export function ScenarioBuilder() {
         }
         setLoginPending(true);
         try {
-            const res = await fetch(`${url}/auth/login`, {
+            const res = await fetch(`${APP_HTTP_URL}/auth/login`, {
                 method:  "POST",
                 headers: { "Content-Type": "application/json" },
                 body:    JSON.stringify({ username: loginUsername.trim(), password: loginPassword }),
@@ -232,9 +217,8 @@ export function ScenarioBuilder() {
 
     const handleLogout = async () => {
         if (!auth) return;
-        const url = serverUrl.trim().replace(/\/$/, "");
         try {
-            await fetch(`${url}/auth/logout`, {
+            await fetch(`${APP_HTTP_URL}/auth/logout`, {
                 method:  "POST",
                 headers: { "Authorization": `Bearer ${auth.token}` },
             });
@@ -266,13 +250,6 @@ export function ScenarioBuilder() {
                         )}
 
                         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                            <input
-                                type="text"
-                                style={{ ...st.input, width: "100%" }}
-                                value={serverUrl}
-                                placeholder="Server URL (e.g. http://localhost:3001)"
-                                onChange={e => handleServerUrlChange(e.target.value)}
-                            />
                             <input
                                 type="text"
                                 style={st.input}
@@ -329,7 +306,6 @@ export function ScenarioBuilder() {
 
     return (
         <BuilderForm
-            serverUrl={serverUrl}
             authToken={auth.token}
             username={auth.username}
             onLogout={() => void handleLogout()}
@@ -340,7 +316,6 @@ export function ScenarioBuilder() {
 // ─── BuilderForm ──────────────────────────────────────────────────────────────
 
 export interface BuilderFormProps {
-    serverUrl: string;
     authToken: string;
     username:  string;
     onLogout:  () => void;
@@ -349,7 +324,7 @@ export interface BuilderFormProps {
 type BannerKind = "success" | "error";
 interface Banner { kind: BannerKind; message: string }
 
-export function BuilderForm({ serverUrl, authToken, username, onLogout }: BuilderFormProps) {
+export function BuilderForm({ authToken, username, onLogout }: BuilderFormProps) {
     const [scenarioId,         setScenarioId]         = useState("");
     const [title,              setTitle]              = useState("");
     const [description,        setDescription]        = useState("");
@@ -408,8 +383,7 @@ export function BuilderForm({ serverUrl, authToken, username, onLogout }: Builde
                 }
             }
 
-            const url = serverUrl.replace(/\/$/, "");
-            const res = await fetch(`${url}/scenarios`, {
+            const res = await fetch(`${APP_HTTP_URL}/scenarios`, {
                 method:  "POST",
                 headers: { "Authorization": `Bearer ${authToken}` },
                 body:    form,
@@ -475,10 +449,7 @@ export function BuilderForm({ serverUrl, authToken, username, onLogout }: Builde
         }
     };
 
-    const hasServerUrl = serverUrl.trim().length > 0;
-    const submitLabel  = generating
-        ? (hasServerUrl ? "Uploading…" : "Generating zip…")
-        : (hasServerUrl ? "Upload to server" : "Generate & download zip");
+    const submitLabel = generating ? "Uploading…" : "Upload to server";
 
     const clipIds = clips.map(c => c.clip_id.trim()).filter(Boolean);
 
@@ -571,25 +542,23 @@ export function BuilderForm({ serverUrl, authToken, username, onLogout }: Builde
                 <div style={{ display: "flex", gap: "12px", alignItems: "center", marginTop: "8px" }}>
                     <button
                         style={{ ...st.btn, ...st.btnPrimary, fontSize: "13px", padding: "8px 20px" }}
-                        onClick={() => void (hasServerUrl ? handleUpload() : handleZip())}
+                        onClick={() => void handleUpload()}
                         disabled={generating}
                     >
                         {submitLabel}
                     </button>
 
-                    {hasServerUrl && (
-                        <button
-                            style={{ ...st.btn, fontSize: "12px", padding: "6px 14px" }}
-                            onClick={() => void handleZip()}
-                            disabled={generating}
-                        >
-                            Generate & download zip
-                        </button>
-                    )}
+                    <button
+                        style={{ ...st.btn, fontSize: "12px", padding: "6px 14px" }}
+                        onClick={() => void handleZip()}
+                        disabled={generating}
+                    >
+                        Generate & download zip
+                    </button>
 
                     {generating && (
                         <span style={{ color: "#888", fontSize: "12px" }}>
-                            {hasServerUrl ? "Uploading to server…" : "Reading video files…"}
+                            Working…
                         </span>
                     )}
                 </div>
