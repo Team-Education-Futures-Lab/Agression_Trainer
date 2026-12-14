@@ -21,6 +21,13 @@
 // like a weak VHS signal; a faint red/cyan colour fringe sits on top (CSS).
 // The small labels and readouts are drawn on a sharp layer so they stay
 // readable, and they distort together with the picture. ~30 fps.
+//
+// Details page (user request), same style:
+//   HudConsole  random log lines (time · status · glyph message) typed fast at
+//               the bottom, the older lines scrolling up.
+//   HudSignal   the two-line signal monitor: random heart-rate-like beats (top)
+//               and a drifting wave (bottom), scrolling right → left at a
+//               constant speed.
 // =============================================================================
 
 import { useEffect, useRef } from "react";
@@ -544,5 +551,198 @@ function makeTerrainDraw(): Draw {
         const right = grid[GZ - 1][GX - 1];
         label("+", left.x - 7, left.y + 3);
         label("-|", right.x + 3, right.y + 3);
+    };
+}
+
+// ─── Details page: console log and signal monitor (user request) ──────────────
+
+/** Console log of the Details page: random log lines typed fast at the bottom, scrolling up. */
+export function HudConsole() {
+    const ref = useRef<HTMLCanvasElement | null>(null);
+    useHudCanvas(ref, makeConsoleDraw);
+    return <canvas ref={ref} aria-hidden style={canvasStyle} />;
+}
+
+/** Two-line signal monitor of the Details page, scrolling right → left at a constant speed. */
+export function HudSignal() {
+    const ref = useRef<HTMLCanvasElement | null>(null);
+    useHudCanvas(ref, makeSignalDraw);
+    return <canvas ref={ref} aria-hidden style={canvasStyle} />;
+}
+
+/** Console typing speed (characters per second) and line height (page px). */
+const CONSOLE_CPS = 110;
+const CONSOLE_LINE = 18;
+const STATUSES = ["BOOT", "PASS", "PASS", "PASS", "SYNC", "WARN", "HOLD", "READY", "TRACE", "PASS"];
+
+/** A message of unreadable glyph clusters, hex words and numbers, e.g. "ﾘﾂΞ 0x3A9 ⌁ 0.442 //ｼｽ". */
+function glyphMessage(): string {
+    const parts: string[] = [];
+    const n = 3 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+        const r = Math.random();
+        if (r < 0.3) parts.push(Array.from({ length: 2 + Math.floor(Math.random() * 3) }, () => pick(KATAKANA)).join(""));
+        else if (r < 0.55) parts.push(`0x${Array.from({ length: 3 + Math.floor(Math.random() * 2) }, () => pick(HEX)).join("")}`);
+        else if (r < 0.75) parts.push(pick(SYMBOLS) + pick(SYMBOLS));
+        else if (r < 0.9) parts.push(Math.random().toFixed(3));
+        else parts.push(`//${pick(KATAKANA)}${pick(SYMBOLS)}`);
+    }
+    return parts.join(" ");
+}
+
+interface LogLine { ts: string; status: string; msg: string }
+
+function makeConsoleDraw(): Draw {
+    let clock = Math.random() * 0.05;
+    const newLine = (): LogLine => {
+        clock += 0.004 + Math.random() * 0.05;
+        return {
+            ts: clock.toFixed(3).padStart(6, "0"),
+            status: STATUSES[Math.floor(Math.random() * STATUSES.length)],
+            msg: glyphMessage(),
+        };
+    };
+    // Start with a full screen of finished lines, then keep typing new ones.
+    const lines: LogLine[] = Array.from({ length: 14 }, newLine);
+    let current = newLine();
+    let typed = 0;
+    let pauseUntil = 0;
+    let lastT = 0;
+
+    return (ctx, txt, _w, h, t) => {
+        const dt = Math.min(0.1, t - lastT);
+        lastT = t;
+        const full = current.ts.length + current.status.length + current.msg.length;
+        if (t >= pauseUntil) {
+            typed += CONSOLE_CPS * dt;
+            if (typed >= full) {
+                lines.push(current);
+                if (lines.length > 40) lines.shift();
+                current = newLine();
+                typed = 0;
+                pauseUntil = t + 0.05 + Math.random() * 0.3;
+            }
+        }
+
+        // Columns as in the Figma picture: time · status · message.
+        const colTs = 8;
+        const colStatus = 60;
+        const colMsg = 116;
+        txt.font = `10px ${FONT}`;
+        txt.textBaseline = "alphabetic";
+        txt.textAlign = "left";
+        const rows = Math.max(1, Math.floor((h - 10) / CONSOLE_LINE));
+        const shown = lines.slice(-(rows - 1));
+        const drawLine = (l: LogLine, y: number, chars: number) => {
+            const ts = l.ts.slice(0, chars);
+            const st = l.status.slice(0, Math.max(0, chars - l.ts.length));
+            const msg = l.msg.slice(0, Math.max(0, chars - l.ts.length - l.status.length));
+            txt.fillStyle = `rgba(${BLOOD},0.55)`;
+            txt.fillText(ts, colTs, y);
+            const alarm = l.status === "WARN" || l.status === "HOLD";
+            txt.fillStyle = alarm ? `rgba(255,71,0,0.95)` : `rgba(${BLOOD},0.9)`;
+            txt.fillText(st, colStatus, y);
+            txt.fillStyle = `rgba(${ORANGE},0.9)`;
+            txt.fillText(msg, colMsg, y);
+            return colMsg + txt.measureText(msg).width;
+        };
+        shown.forEach((l, i) => drawLine(l, 18 + i * CONSOLE_LINE, Infinity));
+        const y = 18 + shown.length * CONSOLE_LINE;
+        const end = drawLine(current, y, Math.floor(typed));
+        // Blinking block cursor after the text being typed.
+        if (Math.floor(t * 3) % 2 === 0) {
+            const x = typed < current.ts.length ? colTs + txt.measureText(current.ts.slice(0, Math.floor(typed))).width
+                : typed < current.ts.length + current.status.length ? colStatus + txt.measureText(current.status.slice(0, Math.floor(typed) - current.ts.length)).width
+                : end;
+            ctx.fillStyle = `rgba(${ORANGE},0.85)`;
+            ctx.fillRect(x + 2, y - 9, 6, 11);
+        }
+    };
+}
+
+/** Scroll speed of the signal monitor, in page px per second. */
+const SIGNAL_SPEED = 45;
+
+/**
+ * Endless random signal: each call returns the next sample (−1…1).
+ * "beat" = a heart-rate-like line with sharp spikes at random intervals;
+ * "wave" = a smooth wave whose speed and height keep drifting.
+ */
+function makeSignal(kind: "beat" | "wave"): () => number {
+    let base = 0;
+    let target = 0;
+    let untilTarget = 0;
+    // beat
+    let untilBeat = 20 + Math.random() * 60;
+    let beat: number[] = [];
+    // wave
+    let phase = Math.random() * 10;
+    let freq = 0.06;
+    let amp = 0.6;
+    return () => {
+        if (--untilTarget <= 0) { target = (Math.random() - 0.5) * (kind === "beat" ? 0.5 : 0.3); untilTarget = 15 + Math.random() * 40; }
+        base += (target - base) * 0.06;
+        if (kind === "beat") {
+            if (beat.length === 0 && --untilBeat <= 0) {
+                const a = 0.6 + Math.random() * 0.4;
+                const shape = [0.1, -0.25, 1, -0.85, 0.35, -0.15, 0.05];
+                beat = shape.flatMap((v, i) => {
+                    const next = shape[i + 1] ?? 0;
+                    const steps = 2 + Math.floor(Math.random() * 2);
+                    return Array.from({ length: steps }, (_, s) => (v + (next - v) * (s / steps)) * a);
+                });
+                untilBeat = 35 + Math.random() * 90;
+            }
+            const spike = beat.length ? beat.shift() ?? 0 : 0;
+            return Math.max(-1, Math.min(1, base + spike + (Math.random() - 0.5) * 0.06));
+        }
+        freq += (Math.random() - 0.5) * 0.008;
+        freq = Math.max(0.03, Math.min(0.14, freq));
+        amp += (Math.random() - 0.5) * 0.05;
+        amp = Math.max(0.3, Math.min(0.95, amp));
+        phase += freq;
+        return Math.max(-1, Math.min(1, amp * Math.sin(phase) + 0.25 * Math.sin(phase * 2.3) * amp + base));
+    };
+}
+
+function makeSignalDraw(): Draw {
+    const top = makeSignal("beat");
+    const bottom = makeSignal("wave");
+    let topSamples: number[] = [];
+    let bottomSamples: number[] = [];
+    let carry = 0;
+    let lastT = 0;
+    let width = 0;
+
+    return (ctx, _txt, w, h, t) => {
+        const cols = Math.ceil(w);
+        if (cols !== width) {
+            // (Re)fill the whole width so the monitor never starts empty.
+            width = cols;
+            topSamples = Array.from({ length: cols }, top);
+            bottomSamples = Array.from({ length: cols }, bottom);
+        }
+        // Scroll right → left at a constant speed: drop samples on the left, add new ones on the right.
+        carry += SIGNAL_SPEED * Math.min(0.1, t - lastT);
+        lastT = t;
+        const n = Math.floor(carry);
+        carry -= n;
+        for (let i = 0; i < n; i++) {
+            topSamples.shift(); topSamples.push(top());
+            bottomSamples.shift(); bottomSamples.push(bottom());
+        }
+
+        const trace = (samples: number[], mid: number, amp: number, main: string, shadow: string) => {
+            for (const [color, dy] of [[shadow, 1.5], [main, 0]] as const) {
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                samples.forEach((v, x) => (x ? ctx.lineTo(x, mid - v * amp + dy) : ctx.moveTo(x, mid - v * amp + dy)));
+                ctx.stroke();
+            }
+        };
+        // Top: cream line with a red shadow; bottom: red line with a faint cream shadow (as in Figma).
+        trace(topSamples, h * 0.3, h * 0.2, `rgba(${CREAM},0.9)`, "rgba(226,72,74,0.7)");
+        trace(bottomSamples, h * 0.72, h * 0.15, "rgba(226,72,74,0.95)", `rgba(${CREAM},0.35)`);
     };
 }

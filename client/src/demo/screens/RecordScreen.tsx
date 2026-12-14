@@ -14,8 +14,10 @@
 // of the guidance column (CAMERA_CENTER), with even margins either side.
 //
 // Surveillance-cam look (approved): the camera picture gets scanlines, grain
-// and a darker edge, with a CCTV-style date/time stamp, and a blinking red
-// "● REC" with a running timecode while recording.
+// and a darker edge, with a CCTV-style date/time stamp. One recording status
+// at the top left (user request: the old "REC · 00:00" timer was removed and
+// the timecode moved there): a blinking red "● REC" with a running timecode
+// while recording, "▶ PLAYBACK" while reviewing, "STANDBY" otherwise.
 //
 // Note: the backend receives camera/mic frames for the whole round (video page
 // + this page) through the existing capture pipeline, exactly as before. The
@@ -33,7 +35,6 @@ import { LiveWaveform } from "../LiveWaveform.tsx";
 import recPlay from "../assets/figma/rec-play.svg";
 import recBracket from "../assets/figma/rec-bracket.png";
 import recCamera from "../assets/figma/rec-camera.svg";
-import recStatusDot from "../assets/figma/rec-status-dot.svg";
 
 interface RecordScreenProps {
     stream: MediaStream | null;
@@ -59,12 +60,6 @@ const TIPS = [
 
 /** Guidance lines then tips: typed out in this order on the first Record page. */
 const COLUMN_TEXT = [...GUIDANCE, ...TIPS];
-
-function formatTime(totalSeconds: number): string {
-    const m = Math.floor(totalSeconds / 60);
-    const s = totalSeconds % 60;
-    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
 
 /** Left edge of the guidance column (Figma x); it runs from here to the page's right edge. */
 const GUIDE_X = 1059;
@@ -97,7 +92,6 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
     const column = useTypedList(COLUMN_TEXT, 30, responseNumber === 1);
     const micAnalyser = useMicAnalyser(stream);
     const [mode, setMode] = useState<Mode>("idle");
-    const [seconds, setSeconds] = useState(0);
     const [recordingUrl, setRecordingUrl] = useState<string | null>(null);
     const [recorderUnavailable, setRecorderUnavailable] = useState(false);
     const [submitted, setSubmitted] = useState(false);
@@ -113,13 +107,6 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
         if (el.srcObject !== stream) el.srcObject = stream;
         el.play().catch(() => undefined);
     }, [stream, mode]);
-
-    // ── Recording timer ───────────────────────────────────────────────────────
-    useEffect(() => {
-        if (mode !== "recording") return;
-        const id = setInterval(() => setSeconds(s => s + 1), 1000);
-        return () => clearInterval(id);
-    }, [mode]);
 
     // ── Cleanup: stop the recorder and free the blob URL ──────────────────────
     useEffect(() => () => {
@@ -139,7 +126,6 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
             };
             recorder.start();
             recorderRef.current = recorder;
-            setSeconds(0);
             setMode("recording");
         } catch (e) {
             console.error("[RecordScreen] MediaRecorder unavailable:", e);
@@ -200,20 +186,13 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                         <img src={recCamera} alt="" width={124} height={124}
                              style={{ position: "absolute", left: "calc(50% - 62px)", top: 168, width: 124, height: 124 }} />
                     )}
-                    {(stream || reviewing) && <CamOverlay mode={mode} />}
+                    {(stream || reviewing) && <CamOverlay />}
+                    <CamStatus mode={mode} unavailable={recorderUnavailable} />
                 </Box>
-            {/* Corner brackets and REC status keep their size and hug the frame's corners */}
+            {/* Corner brackets keep their size and hug the frame's corners */}
             <Anchor at={107}>
                 <img src={recBracket} alt="" style={{ ...abs(130.4, 257, 50.2, 50.2), opacity: 0.7 }} />
                 <img src={recBracket} alt="" style={{ ...abs(130.4, 658, 50.2, 50.2), opacity: 0.7, transform: "rotate(-90deg)" }} />
-                <img src={recStatusDot} alt="" width={23} height={23}
-                     style={{
-                         ...abs(147, 272, 23, 23),
-                         animation: recording ? "at-blink 1s step-end infinite" : undefined, opacity: recording ? 1 : 0.45,
-                     }} />
-                <Label x={182} y={272} size={20} color={C.cream80}>
-                    {recorderUnavailable ? "REC · UNAVAILABLE" : `REC · ${formatTime(seconds)}`}
-                </Label>
             </Anchor>
             <Anchor at={944}>
                 <img src={recBracket} alt="" style={{ ...abs(879.4, 257, 50.2, 50.2), opacity: 0.7, transform: "rotate(90deg)" }} />
@@ -369,23 +348,32 @@ function useMicAnalyser(stream: MediaStream | null): AnalyserNode | null {
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-/** Scanlines, grain, dark edges, a CCTV date stamp and the REC / PLAYBACK / STANDBY status. */
-function CamOverlay({ mode }: { mode: Mode }) {
+/** Scanlines, grain, dark edges and a CCTV date stamp over the camera picture. */
+function CamOverlay() {
     const cover: CSSProperties = { position: "absolute", inset: 0, pointerEvents: "none" };
     return (
         <>
             <div aria-hidden style={{ ...cover, background: "repeating-linear-gradient(to bottom, rgba(0,0,0,0.28) 0px, rgba(0,0,0,0.28) 1px, transparent 1px, transparent 3px)" }} />
             <StaticNoise opacity={0.1} res={300} />
             <div aria-hidden style={{ ...cover, background: "radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(0,0,0,0.5) 100%)" }} />
-            <div style={{ position: "absolute", top: 43, right: 75, display: "flex", alignItems: "center", gap: 8 }}>
-                {mode === "recording" ? <RecTimecode /> : (
-                    <span style={text(18, C.cream60)}>{mode === "reviewing" ? "▶ PLAYBACK" : "STANDBY"}</span>
-                )}
-            </div>
             <div style={{ position: "absolute", left: 75, bottom: 40 }}>
                 <CctvClock />
             </div>
         </>
+    );
+}
+
+/**
+ * The one recording status, at the top left of the camera frame (where the old
+ * "REC · 00:00" timer was, inside the corner bracket).
+ */
+function CamStatus({ mode, unavailable }: { mode: Mode; unavailable: boolean }) {
+    return (
+        <div style={{ position: "absolute", top: 45, left: 38, display: "flex", alignItems: "center", gap: 8 }}>
+            {unavailable ? <span style={text(18, C.cream60)}>REC · UNAVAILABLE</span>
+                : mode === "recording" ? <RecTimecode />
+                : <span style={text(18, C.cream60)}>{mode === "reviewing" ? "▶ PLAYBACK" : "STANDBY"}</span>}
+        </div>
     );
 }
 

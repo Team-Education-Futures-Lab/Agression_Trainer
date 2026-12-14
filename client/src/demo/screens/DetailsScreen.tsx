@@ -12,6 +12,8 @@
 // Scores, grades and the criterion texts are SAMPLE DATA (resultsData.ts). The
 // Detailed Stat Breakdown shows only the criterion's own text from the
 // prototype (approved): the AI debrief is shown on the Results page only.
+// The two decorative bottom panels are animated (user request): a console log
+// and a scrolling signal monitor (HudGraphics.tsx).
 // =============================================================================
 
 import { C } from "../theme.ts";
@@ -21,8 +23,7 @@ import {
     SessionFooter, TypedParagraphs,
 } from "../ui.tsx";
 import { CRITERIA } from "../resultsData.ts";
-import detailsConsole from "../assets/figma/details-console.png";
-import detailsSignal from "../assets/figma/details-signal.png";
+import { HudConsole, HudSignal } from "../HudGraphics.tsx";
 
 interface DetailsScreenProps {
     /** 0–3, index into CRITERIA. */
@@ -121,11 +122,15 @@ export function DetailsScreen({ index, onSelect, onBack, showTryAgain, onTryAgai
             {/* Decorative image boxes take the same share of the panel as in Figma; the pictures
                 inside keep their proportions (console log at its Figma crop, signal fills its box) */}
             <Box x={18} y={786} w={363} h={179} border={2} color={C.cream60} />
+            {/* Animated (user request, HudGraphics.tsx): console lines typed fast at the bottom and
+                scrolling up; the signal monitor scrolling right → left. Pictures kept in assets. */}
             <div style={{ ...abs(24, 797, 352, 163), overflow: "hidden" }}>
-                <img src={detailsConsole} alt="" style={{ position: "absolute", left: 0, top: -101.27, width: 581.82, height: 320.21 }} />
+                <HudConsole />
             </div>
             <Box x={389} y={786} w={324} h={179} border={2} color={C.cream60} style={{ overflow: "hidden" }}>
-                <img src={detailsSignal} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                <div style={{ position: "absolute", inset: 6 }}>
+                    <HudSignal />
+                </div>
             </Box>
             <FingerprintPanel />
 
