@@ -76,11 +76,12 @@ export function injectGlobalStyles(): void {
         /* ── CRT look (approved; see Crt.tsx) ───────────────────────────────── */
         /* Phosphor glow: every text gets a soft halo in its own colour. */
         .at-crt * { text-shadow: 0 0 6px color-mix(in srgb, currentColor 45%, transparent); }
-        /* Red channel markers pulse gently like status lights. */
-        .at-pulse { animation: at-pulse 2.6s ease-in-out infinite; }
+        /* Red channel markers pulse like status lights: up to a bright red with a glow
+           (made more noticeable, user request), down to the normal dark red. */
+        .at-pulse { animation: at-pulse 2.2s ease-in-out infinite; }
         @keyframes at-pulse {
-            0%, 100% { opacity: 1; box-shadow: 0 0 7px rgba(227,22,22,0.55); }
-            50%      { opacity: 0.55; box-shadow: 0 0 0 rgba(227,22,22,0); }
+            0%, 100% { background-color: #ff2b1c; box-shadow: 0 0 10px 1px rgba(255,43,28,0.75); }
+            50%      { background-color: #7b191a; box-shadow: 0 0 0 rgba(255,43,28,0); }
         }
         /* Faint, irregular brightness flicker of the whole tube. */
         @keyframes at-flicker-tube {

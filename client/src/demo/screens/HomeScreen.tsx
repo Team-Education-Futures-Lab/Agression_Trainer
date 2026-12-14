@@ -7,7 +7,7 @@ import { useState } from "react";
 import { C } from "../theme.ts";
 import { abs, sxOff, text } from "../layout.ts";
 import { useTypewriter } from "../hooks.ts";
-import { Anchor, AppHeader, Box, ConsoleButton, Cursor, Grid, Marker, Screen, SessionFooter } from "../ui.tsx";
+import { Anchor, AppHeader, Box, ConsoleButton, Cursor, Grid, LINE_GLOW, Marker, SECTION_BORDER, Screen, SessionFooter } from "../ui.tsx";
 import homeFace from "../assets/figma/home-face.png";
 import popupWarning from "../assets/figma/popup-warning.png";
 import popupBarLeft from "../assets/figma/popup-bar-left.svg";
@@ -68,7 +68,7 @@ export function HomeScreen({ onAccept, initialPopupOpen = false }: HomeScreenPro
             {STEPS.map((s, i) => (
                 <div key={s.n} style={{
                     ...abs(80 + i * 432, 599, 416, i === 0 ? 198 : 200), background: C.bg,
-                    border: `1px solid ${C.cream}`, boxShadow: "inset 0px 0px 12px 0px rgba(62,23,69,0.3)",
+                    border: SECTION_BORDER, boxShadow: `${LINE_GLOW}, inset 0px 0px 12px 0px rgba(62,23,69,0.3)`,
                 }}>
                     <div style={{ position: "absolute", left: 22, top: 22, display: "flex", gap: 8, alignItems: "center" }}>
                         <span style={text(11, C.cream)}>{s.n}</span>
@@ -110,7 +110,7 @@ function CameraPopup({ onCancel, onAccept }: { onCancel: () => void; onAccept: (
     // The question types out when the popup opens (approved).
     const question = useTypewriter(POPUP_TEXT, 35);
     return (
-        <div role="dialog" aria-modal="true" style={{ ...abs(X, Y, 1073, 448), background: C.bg, border: `3px solid ${C.cream80}` }}>
+        <div role="dialog" aria-modal="true" style={{ ...abs(X, Y, 1073, 448), background: C.bg, border: SECTION_BORDER, boxShadow: LINE_GLOW }}>
             {/* Children are positioned inside the 3 px border, so subtract it from the Figma offsets. */}
             {/* Red bar: end pieces keep their shape, the middle stretches */}
             <img src={popupBarLeft} alt="" width={44} height={35} style={{ position: "absolute", left: sxOff(74, 0), top: 26, width: 44, height: 34.833 }} />

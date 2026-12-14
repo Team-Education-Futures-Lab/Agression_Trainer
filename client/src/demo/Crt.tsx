@@ -4,7 +4,7 @@
 //
 //   • Screen overlay   faint scanlines, a dark tube vignette, a slow bright band
 //                      rolling down and a faint irregular flicker.
-//   • Glitch bursts    every 8–15 s a short (~0.2 s) glitch: horizontal tears
+//   • Glitch bursts    every 8–15 s a short (~0.1 s) glitch: horizontal tears
 //                      plus a red/blue colour split (Akira / VHS style). On the
 //                      video pages they come more often and hit harder the
 //                      angrier the face (crtState.ts, set by VideoScreen).
@@ -21,9 +21,9 @@ import { isValidElement, useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { getGlitchLevel } from "./crtState.ts";
 
-/** Page switch timing: collapse of the old page, then expansion of the new one. */
-const OFF_MS = 170;
-const ON_MS = 280;
+/** Page switch timing: collapse of the old page, then expansion of the new one (1.5× faster than first, user request). */
+const OFF_MS = 113;
+const ON_MS = 187;
 
 interface Shown { type: unknown; key: string | null; node: ReactNode }
 
@@ -93,12 +93,15 @@ function CrtOverlay() {
         <div aria-hidden style={layer}>
             {/* Scanlines: a dark line every 3 px */}
             <div style={{ ...layer, background: "repeating-linear-gradient(to bottom, rgba(0,0,0,0.2) 0px, rgba(0,0,0,0.2) 1px, transparent 1px, transparent 3px)" }} />
-            {/* Bright band slowly rolling down */}
-            <div style={{
-                position: "absolute", left: 0, right: 0, top: 0, height: 160, pointerEvents: "none",
-                background: "linear-gradient(to bottom, transparent, rgba(238,238,204,0.035) 50%, transparent)",
-                animation: "at-roll 9s linear infinite",
-            }} />
+            {/* Bright bands rolling down: 4 thin bands, one every 1.75 s (more frequent and
+                shorter than the first single band, user request) */}
+            {[0, 1, 2, 3].map(i => (
+                <div key={i} style={{
+                    position: "absolute", left: 0, right: 0, top: 0, height: 56, pointerEvents: "none",
+                    background: "linear-gradient(to bottom, transparent, rgba(238,238,204,0.04) 50%, transparent)",
+                    animation: `at-roll 7s linear ${-i * 1.75}s infinite`,
+                }} />
+            ))}
             {/* Faint irregular flicker */}
             <div style={{ ...layer, background: "rgba(238,238,204,0.03)", animation: "at-flicker-tube 5.3s steps(1, end) infinite" }} />
             {/* Darker tube edges */}
@@ -138,9 +141,10 @@ function GlitchLayer({ children }: { children: ReactNode }) {
                     dx: (Math.random() - 0.5) * (4 + 8 * level),
                 };
                 timers.push(setTimeout(() => setFrame(g), t));
-                t += 45 + Math.random() * 45;
+                // Each glitch frame lasts 22–45 ms (twice as fast as before, user request).
+                t += 22 + Math.random() * 23;
                 // A short gap between some frames makes the glitch stutter.
-                if (Math.random() < 0.35) { timers.push(setTimeout(() => setFrame(null), t)); t += 30; }
+                if (Math.random() < 0.35) { timers.push(setTimeout(() => setFrame(null), t)); t += 15; }
             }
             timers.push(setTimeout(() => setFrame(null), t));
         };

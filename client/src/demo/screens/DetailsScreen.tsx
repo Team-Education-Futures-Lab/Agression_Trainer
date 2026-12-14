@@ -17,7 +17,8 @@
 import { C } from "../theme.ts";
 import { abs, insetX, text } from "../layout.ts";
 import {
-    Anchor, AppHeader, BackButton, Box, ActionButton, ConsoleButton, FingerprintPanel, Label, Marker, Screen, SessionFooter, TypedParagraphs,
+    Anchor, AppHeader, BackButton, Box, ActionButton, ConsoleButton, FingerprintPanel, Label, LINE_GLOW, Marker, SECTION_BORDER, Screen,
+    SessionFooter, TypedParagraphs,
 } from "../ui.tsx";
 import { CRITERIA } from "../resultsData.ts";
 import detailsConsole from "../assets/figma/details-console.png";
@@ -79,7 +80,7 @@ export function DetailsScreen({ index, onSelect, onBack, showTryAgain, onTryAgai
 
                         <div style={{
                             ...abs(0, rowY, active ? 733 : 732, rowH),
-                            border: `3px solid ${C.cream60}`, borderRight: active ? "none" : `3px solid ${C.cream60}`,
+                            border: SECTION_BORDER, borderRight: active ? "none" : SECTION_BORDER, boxShadow: LINE_GLOW,
                         }} />
                         <Anchor at={0}>
                             <Label x={active ? 48 : 31} y={rowY + 30} size={40}>{`${c.score}/10`}</Label>

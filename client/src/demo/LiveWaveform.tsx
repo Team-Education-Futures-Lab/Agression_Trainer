@@ -55,15 +55,23 @@ interface LiveWaveformProps {
     analyser: AnalyserNode | null;
     /** 0 (Neutral, true volume) … 1 (Livid, most inflated and erratic). */
     intensity?: number;
+    /**
+     * Loudness multiplier (default 1). The Record page's live microphone wave
+     * uses more, because a speaking voice into a mic is much quieter than the
+     * voice clips.
+     */
+    sensitivity?: number;
     style?: CSSProperties;
 }
 
-export function LiveWaveform({ analyser, intensity = 0, style }: LiveWaveformProps) {
+export function LiveWaveform({ analyser, intensity = 0, sensitivity = 1, style }: LiveWaveformProps) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const analyserRef = useRef(analyser);
     useEffect(() => { analyserRef.current = analyser; }, [analyser]);
     const intensityRef = useRef(intensity);
     useEffect(() => { intensityRef.current = Math.min(1, Math.max(0, intensity)); }, [intensity]);
+    const sensitivityRef = useRef(sensitivity);
+    useEffect(() => { sensitivityRef.current = Math.max(0, sensitivity); }, [sensitivity]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -109,7 +117,7 @@ export function LiveWaveform({ analyser, intensity = 0, style }: LiveWaveformPro
 
                 let sum = 0;
                 for (let i = 0; i < wave.length; i++) sum += wave[i] * wave[i];
-                volume = Math.min(1, Math.sqrt(sum / wave.length) / FULL_RMS);
+                volume = Math.min(1, (sensitivityRef.current * Math.sqrt(sum / wave.length)) / FULL_RMS);
                 // Inflate the shown level for angrier clips: a soft curve, so loud
                 // parts go near the top without every dash clipping flat.
                 if (drama > 0) volume = 1 - Math.pow(1 - volume, 1 + MAX_BOOST * drama);

@@ -7,32 +7,80 @@
 //               vertical axis. Now and then a short line of unreadable
 //               blood-orange glyphs appears on the left or right with a leader
 //               line pointing at a point on the sphere, then glitches away.
-//   HudTerrain  the dotted wireframe terrain ("perspective field") slowly
-//               changes shape, like a landscape seen from above. Its outline
+//   HudTerrain  the dotted wireframe terrain ("perspective field") keeps
+//               changing shape: hills rise, merge, split and sink, so it goes
+//               from one hill to two or three and back (user request). Its outline
 //               and size in the panel stay the same; the box ("P-04") and the
 //               ring ("P-01") ride on the surface, and the small readouts keep
 //               changing (approved "live telemetry").
 //
-// Both are drawn on a <canvas> at the real screen resolution, ~30 fps.
+// Pixelated + distorted (user request): the wireframes are drawn on a low-
+// resolution layer (one "pixel" = PIXEL page pixels) and scaled up with hard
+// edges. The picture is then copied in thin horizontal bands, so a small wave
+// can run down through it and short horizontal tears can shift a few bands,
+// like a weak VHS signal; a faint red/cyan colour fringe sits on top (CSS).
+// The small labels and readouts are drawn on a sharp layer so they stay
+// readable, and they distort together with the picture. ~30 fps.
 // =============================================================================
 
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
-type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
+/** Draws one frame: `ctx` = pixelated graphics layer, `txt` = sharp text layer (both in page px). */
+type Draw = (ctx: CanvasRenderingContext2D, txt: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
+
+/** Size of one graphics "pixel", in page pixels (pixelated look, user request). */
+const PIXEL = 2;
+/** The picture is copied in horizontal bands this many graphics pixels tall (for the distortion). */
+const BAND = 2;
 
 const FONT = "'Share Tech Mono', 'MS Gothic', monospace";
 const ORANGE = "232,108,58";      // terrain / label orange
 const BLOOD = "226,68,22";        // blood-orange glyph callouts
 const CREAM = "238,238,204";
 
-/** Runs `makeDraw()`'s drawing function on the canvas every frame, sized to the element. */
+/**
+ * VHS-style distortion: a small wave running down every 2.4 s, and now and then
+ * (every 1.2–3.5 s) one or two short horizontal tears. Offsets in graphics pixels.
+ */
+function makeDistortion() {
+    let nextTear = 1.5;
+    let tearEnd = 0;
+    let tears: { y0: number; y1: number; dx: number }[] = [];
+    let wave = -100;
+    return {
+        frame(t: number, rows: number) {
+            if (t >= nextTear) {
+                tears = Array.from({ length: 1 + Math.floor(Math.random() * 2) }, () => {
+                    const y0 = Math.random() * rows;
+                    return { y0, y1: y0 + 2 + Math.random() * 6, dx: (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * 3)) };
+                });
+                tearEnd = t + 0.08 + Math.random() * 0.1;
+                nextTear = t + 1.2 + Math.random() * 2.3;
+            }
+            if (t > tearEnd) tears = [];
+            wave = ((t / 2.4) % 1) * (rows + 30) - 15;
+        },
+        offset(y: number): number {
+            for (const tr of tears) if (y >= tr.y0 && y < tr.y1) return tr.dx;
+            const d = y - wave;
+            return Math.abs(d) < 8 ? Math.round(1.5 * Math.sin(d * 0.8)) : 0;
+        },
+    };
+}
+
+/** Runs `makeDraw()`'s drawing function every frame, sized to the element, pixelated and distorted. */
 function useHudCanvas(ref: RefObject<HTMLCanvasElement | null>, makeDraw: () => Draw, fps = 30): void {
     useEffect(() => {
         const canvas = ref.current;
         const ctx = canvas?.getContext("2d");
-        if (!canvas || !ctx) return;
+        const low = document.createElement("canvas");
+        const g = low.getContext("2d");
+        const sharp = document.createElement("canvas");
+        const txt = sharp.getContext("2d");
+        if (!canvas || !ctx || !g || !txt) return;
         const draw = makeDraw();
+        const distortion = makeDistortion();
         let w = 0;
         let h = 0;
         let ratio = 1;
@@ -43,6 +91,10 @@ function useHudCanvas(ref: RefObject<HTMLCanvasElement | null>, makeDraw: () => 
             ratio = ((canvas.getBoundingClientRect().width / (w || 1)) || 1) * (window.devicePixelRatio || 1);
             canvas.width = Math.max(1, Math.round(w * ratio));
             canvas.height = Math.max(1, Math.round(h * ratio));
+            sharp.width = canvas.width;
+            sharp.height = canvas.height;
+            low.width = Math.max(1, Math.ceil(w / PIXEL));
+            low.height = Math.max(1, Math.ceil(h / PIXEL));
         };
         resize();
         const ro = new ResizeObserver(resize);
@@ -55,16 +107,40 @@ function useHudCanvas(ref: RefObject<HTMLCanvasElement | null>, makeDraw: () => 
             raf = requestAnimationFrame(loop);
             if (now - last < 1000 / fps) return;
             last = now;
-            ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-            ctx.clearRect(0, 0, w, h);
-            draw(ctx, w, h, (now - t0) / 1000);
+            const t = (now - t0) / 1000;
+            g.setTransform(1 / PIXEL, 0, 0, 1 / PIXEL, 0, 0);
+            g.clearRect(0, 0, w, h);
+            txt.setTransform(ratio, 0, 0, ratio, 0, 0);
+            txt.clearRect(0, 0, w, h);
+            draw(g, txt, w, h, t);
+
+            // Scale the graphics up with hard pixel edges, band by band, each band
+            // shifted by the distortion; the sharp text layer moves with it.
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.imageSmoothingEnabled = false;
+            const sx = canvas.width / low.width;
+            const sy = canvas.height / low.height;
+            distortion.frame(t, low.height);
+            for (let y = 0; y < low.height; y += BAND) {
+                const bh = Math.min(BAND, low.height - y);
+                const top = Math.round(y * sy);
+                const height = Math.round((y + bh) * sy) - top;
+                const dx = Math.round(distortion.offset(y) * sx);
+                ctx.drawImage(low, 0, y, low.width, bh, dx, top, Math.round(low.width * sx), height);
+                ctx.drawImage(sharp, 0, top, sharp.width, height, dx, top, sharp.width, height);
+            }
         };
         raf = requestAnimationFrame(loop);
         return () => { cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("resize", resize); };
     }, [ref, makeDraw, fps]);
 }
 
-const canvasStyle = { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" } as const;
+const canvasStyle = {
+    position: "absolute", inset: 0, width: "100%", height: "100%", display: "block",
+    // Faint red / cyan colour fringe, like a worn analog picture.
+    filter: "drop-shadow(1.5px 0 0 rgba(255,40,40,0.35)) drop-shadow(-1.5px 0 0 rgba(60,200,255,0.22))",
+} as const;
 
 export function HudSphere() {
     const ref = useRef<HTMLCanvasElement | null>(null);
@@ -106,8 +182,8 @@ function glyphLabel(): [string, string] {
 
 // ─── Sphere ───────────────────────────────────────────────────────────────────
 
-/** One revolution every SPIN_S seconds; the axis leans towards the viewer by TILT radians. */
-const SPIN_S = 48;
+/** One revolution every SPIN_S seconds (32 s: 1.5× faster than before, user request); the axis leans towards the viewer by TILT radians. */
+const SPIN_S = 32;
 const TILT = 0.32;
 /** Glyph callouts: a new one every 2.2–4.5 s, at most 2 at a time, each lives CALLOUT_MS. */
 const CALLOUT_MS = 2600;
@@ -175,7 +251,7 @@ function makeSphereDraw(): Draw {
     const callouts: Callout[] = [];
     let nextCallout = 1.2;
 
-    return (ctx, w, h, t) => {
+    return (ctx, txt, w, h, t) => {
         const R = (Math.min(w, h) / 2) * 0.94;
         const cx = w / 2;
         const cy = h / 2;
@@ -204,7 +280,7 @@ function makeSphereDraw(): Draw {
                 if ((pass === 0) !== (depth < 0)) continue;
                 const alpha = depth < 0 ? 0.13 + 0.1 * (1 + depth) : 0.5 + 0.45 * depth;
                 ctx.strokeStyle = `rgba(${e.color},${alpha.toFixed(3)})`;
-                ctx.lineWidth = depth < 0 ? 0.6 : 0.95;
+                ctx.lineWidth = depth < 0 ? 1.1 : 2;
                 ctx.beginPath();
                 ctx.moveTo(p.x, p.y);
                 ctx.lineTo(q.x, q.y);
@@ -216,13 +292,13 @@ function makeSphereDraw(): Draw {
         ctx.shadowColor = `rgba(${CREAM},0.7)`;
         ctx.shadowBlur = 6;
         ctx.strokeStyle = `rgba(${CREAM},0.9)`;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.arc(cx, cy, R, 0, Math.PI * 2);
         ctx.stroke();
         ctx.shadowBlur = 0;
         ctx.strokeStyle = `rgba(${CREAM},0.45)`;
-        ctx.lineWidth = 0.8;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.arc(cx, cy, R * 0.985, 0, Math.PI * 2);
         ctx.stroke();
@@ -241,8 +317,8 @@ function makeSphereDraw(): Draw {
                 callouts.push({ vertex: i, side, born: t, lines: glyphLabel(), labelY });
             }
         }
-        ctx.font = `10px ${FONT}`;
-        ctx.textBaseline = "alphabetic";
+        txt.font = `10px ${FONT}`;
+        txt.textBaseline = "alphabetic";
         for (let k = callouts.length - 1; k >= 0; k--) {
             const c = callouts[k];
             const age = (t - c.born) * 1000;
@@ -259,12 +335,12 @@ function makeSphereDraw(): Draw {
                 const shown = line.slice(0, Math.ceil(line.length * reveal));
                 return scramble ? [...shown].map(ch => (ch !== " " && Math.random() < 0.4 ? randomGlyph() : ch)).join("") : shown;
             });
-            const textW = Math.max(ctx.measureText(c.lines[0]).width, ctx.measureText(c.lines[1]).width);
+            const textW = Math.max(txt.measureText(c.lines[0]).width, txt.measureText(c.lines[1]).width);
             const edgeX = c.side < 0 ? 4 : w - 4;
             const elbowX = c.side < 0 ? edgeX + textW + 8 : edgeX - textW - 8;
             ctx.strokeStyle = `rgba(${BLOOD},${(0.9 * alpha).toFixed(3)})`;
-            ctx.fillStyle = `rgba(${BLOOD},${alpha.toFixed(3)})`;
-            ctx.lineWidth = 0.9;
+            txt.fillStyle = `rgba(${BLOOD},${alpha.toFixed(3)})`;
+            ctx.lineWidth = 2;
             // Leader: point → elbow → under the label; it "grows" in the first 200 ms.
             const grow = Math.min(1, age / 220);
             ctx.beginPath();
@@ -273,20 +349,20 @@ function makeSphereDraw(): Draw {
             if (grow >= 1) ctx.lineTo(edgeX, c.labelY);
             ctx.stroke();
             ctx.strokeRect(p.x - 2.5, p.y - 2.5, 5, 5);
-            ctx.shadowColor = `rgba(255,71,0,${(0.8 * alpha).toFixed(3)})`;
-            ctx.shadowBlur = 5;
-            ctx.textAlign = c.side < 0 ? "left" : "right";
-            ctx.fillText(lines[0], edgeX, c.labelY - 4);
-            ctx.fillText(lines[1], edgeX, c.labelY + 11);
-            ctx.shadowBlur = 0;
+            txt.shadowColor = `rgba(255,71,0,${(0.8 * alpha).toFixed(3)})`;
+            txt.shadowBlur = 5;
+            txt.textAlign = c.side < 0 ? "left" : "right";
+            txt.fillText(lines[0], edgeX, c.labelY - 4);
+            txt.fillText(lines[1], edgeX, c.labelY + 11);
+            txt.shadowBlur = 0;
         }
 
         // Live readout: rotation angle (telemetry).
-        ctx.textAlign = "left";
-        ctx.font = `9px ${FONT}`;
-        ctx.fillStyle = `rgba(${CREAM},0.45)`;
+        txt.textAlign = "left";
+        txt.font = `9px ${FONT}`;
+        txt.fillStyle = `rgba(${CREAM},0.45)`;
         const deg = ((angle * 180) / Math.PI) % 360;
-        ctx.fillText(`ROT ${deg.toFixed(1).padStart(5, "0")}°  AX 18.3°`, 2, h - 3);
+        txt.fillText(`ROT ${deg.toFixed(1).padStart(5, "0")}°  AX 18.3°`, 2, h - 3);
     };
 }
 
@@ -299,26 +375,49 @@ const GZ = 16;
 const TERRAIN_ASPECT = 332 / 600;
 
 /**
- * Height of the landscape at (x, z) ∈ [-1, 1]² at time t (seconds), about 0…1.
- * A main peak and a ridge drift slowly and breathe; small waves move across.
- * The edges are pinned flat, so the outline never changes.
+ * The landscape's hills (user request: it should go from one hill to two and so
+ * on, and everything in between). Each hill rises and sinks on its own slow
+ * cycle (`period` seconds) and drifts a little, so the terrain keeps passing
+ * through one, two, three or more hills, merging and splitting on the way.
+ * The first hill never sinks completely, so the land is never flat.
+ */
+const HILLS = [
+    { x: -0.05, z: -0.15, r: 0.42, height: 1.0, period: 23, phase: 0.0, dx: 0.22, dz: 0.12, floor: 0.35 },
+    { x: -0.52, z: 0.05,  r: 0.30, height: 0.85, period: 17, phase: 2.1, dx: 0.14, dz: 0.18, floor: 0 },
+    { x: 0.48,  z: -0.3,  r: 0.32, height: 0.9, period: 29, phase: 4.0, dx: 0.18, dz: 0.14, floor: 0 },
+    { x: 0.18,  z: 0.42,  r: 0.26, height: 0.75, period: 19, phase: 5.3, dx: 0.2, dz: 0.1, floor: 0 },
+];
+
+/** 0…1, easing in and out, so a hill lingers when fully up or fully down. */
+function hillAmount(t: number, period: number, phase: number): number {
+    const s = 0.5 + 0.5 * Math.sin((2 * Math.PI * t) / period + phase);
+    return s * s * (3 - 2 * s);
+}
+
+/**
+ * Height of the landscape at (x, z) ∈ [-1, 1]² at time t (seconds), about 0…1.1.
+ * Sum of the hills plus small moving waves, softly capped so the drawing never
+ * grows taller. The edges are pinned flat, so the outline never changes.
  */
 function terrainHeight(x: number, z: number, t: number): number {
-    const px = 0.1 * Math.sin(t * 0.07) - 0.05;
-    const pz = -0.15 + 0.12 * Math.sin(t * 0.05 + 1);
-    const peak = (0.85 + 0.15 * Math.sin(t * 0.09)) * Math.exp(-(((x - px) ** 2) / 0.18 + ((z - pz) ** 2) / 0.35));
-    const rx = x + 0.45 + 0.1 * Math.sin(t * 0.06);
-    const ridge = (0.2 + 0.08 * Math.sin(t * 0.11 + 2)) * Math.exp(-((rx ** 2) / 0.05 + ((z - 0.1) ** 2) / 0.2));
+    let sum = 0;
+    for (const hl of HILLS) {
+        const amount = hl.floor + (1 - hl.floor) * hillAmount(t, hl.period, hl.phase);
+        const hx = hl.x + hl.dx * Math.sin(t * 0.11 + hl.phase);
+        const hz = hl.z + hl.dz * Math.sin(t * 0.08 + hl.phase * 1.7);
+        sum += amount * hl.height * Math.exp(-(((x - hx) ** 2) + 0.7 * ((z - hz) ** 2)) / (hl.r * hl.r));
+    }
+    const capped = 1.1 * Math.tanh(sum / 1.1);
     const waves = 0.05 * Math.sin(3.1 * x + t * 0.21) * Math.cos(2.3 * z - t * 0.17) + 0.035 * Math.sin(5 * z + 2 * x + t * 0.13);
     const pin = (1 - x * x) * (1 - 0.3 * z * z);
-    return Math.max(0, (peak + ridge + waves + 0.04) * pin);
+    return Math.max(0, (capped + waves + 0.04) * pin);
 }
 
 function makeTerrainDraw(): Draw {
     let samples = 1438;
     let lastT = 0;
 
-    return (ctx, w, h, t) => {
+    return (ctx, txt, w, h, t) => {
         // Same footprint as the old picture: a 600 × 332 box fitted ("contain") in the panel.
         const rw = Math.min(w, h / TERRAIN_ASPECT);
         const rh = rw * TERRAIN_ASPECT;
@@ -350,7 +449,7 @@ function makeTerrainDraw(): Draw {
 
         // Thin pale grid lines in both directions…
         ctx.strokeStyle = `rgba(${CREAM},0.2)`;
-        ctx.lineWidth = 0.6;
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
         for (const row of grid) row.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
         for (let i = 0; i < GX; i++) grid.forEach((row, j) => (j ? ctx.lineTo(row[i].x, row[i].y) : ctx.moveTo(row[i].x, row[i].y)));
@@ -359,12 +458,12 @@ function makeTerrainDraw(): Draw {
         // …and orange dots along them, denser and stronger where the land is high.
         const dots = (a: { x: number; y: number; hgt: number }, b: { x: number; y: number; hgt: number }) => {
             const len = Math.hypot(b.x - a.x, b.y - a.y);
-            const n = Math.max(1, Math.floor(len / 2.6));
+            const n = Math.max(1, Math.floor(len / (2 * PIXEL)));
             const hgt = (a.hgt + b.hgt) / 2;
             ctx.fillStyle = `rgba(${ORANGE},${(0.22 + 0.75 * Math.min(1, hgt * 1.15)).toFixed(3)})`;
             for (let s = 0; s < n; s++) {
                 const f = s / n;
-                ctx.fillRect(a.x + (b.x - a.x) * f - 0.6, a.y + (b.y - a.y) * f - 0.6, 1.2, 1.2);
+                ctx.fillRect(a.x + (b.x - a.x) * f - PIXEL / 2, a.y + (b.y - a.y) * f - PIXEL / 2, PIXEL, PIXEL);
             }
         };
         for (const row of grid) for (let i = 1; i < GX; i++) dots(row[i - 1], row[i]);
@@ -372,7 +471,7 @@ function makeTerrainDraw(): Draw {
 
         ctx.strokeStyle = `rgba(${ORANGE},0.95)`;
         ctx.fillStyle = `rgba(${ORANGE},0.95)`;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 2;
 
         // Box ("P-04") standing on the surface, with a dotted bracket around it.
         const bx = -0.42;
@@ -426,9 +525,10 @@ function makeTerrainDraw(): Draw {
 
         // ── Labels and live readouts ──
         if (t - lastT > 0.08) { samples += Math.floor(Math.random() * 7); lastT = t; }
-        ctx.font = `9px ${FONT}`;
-        ctx.textBaseline = "alphabetic";
-        const label = (s: string, x: number, y: number, align: CanvasTextAlign = "left") => { ctx.textAlign = align; ctx.fillText(s, x, y); };
+        txt.font = `9px ${FONT}`;
+        txt.textBaseline = "alphabetic";
+        txt.fillStyle = `rgba(${ORANGE},0.95)`;
+        const label = (s: string, x: number, y: number, align: CanvasTextAlign = "left") => { txt.textAlign = align; txt.fillText(s, x, y); };
         const az = 41 + 6 * Math.sin(t * 0.1);
         const el = 12 + 2 * Math.sin(t * 0.13 + 1);
         label("PERSPECTIVE FIELD / LOCAL AREA", rx + 2, ry + 10);

@@ -86,7 +86,8 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
             <Box {...L.window} border={4} color={C.cream60} style={{ overflow: "hidden" }}>
                 <FaceMedia key={playKey} face={face} onEnded={() => setEnded(true)} onAnalyser={setAnalyser} />
                 {/* Signal-in static: the picture "tunes in" when the face starts (approved) */}
-                <SignalStatic key={`signal-${playKey}`} strength={0.8} holdMs={380} fadeMs={500} />
+                {/* Finer static: 4 blocks for every block before (user request) */}
+                <SignalStatic key={`signal-${playKey}`} strength={0.8} holdMs={380} fadeMs={500} res={360} />
             </Box>
             {/* Replay: on the window's bottom-right corner */}
             <Anchor at={L.window.x + L.window.w}>

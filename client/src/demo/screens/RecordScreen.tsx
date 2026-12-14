@@ -8,6 +8,11 @@
 //   DELETE RESPONSE  — hidden for now (approved).
 //   Submit >         — ends this round: calls onSubmit → sendClipEnded().
 //
+// Width (user requests): the camera window, the CAM/MIC strip and the two
+// recording buttons stretch only HALF as much as the page (halfway between
+// Figma's width and the full stretch: HalfStretch), centred in the area left
+// of the guidance column (CAMERA_CENTER), with even margins either side.
+//
 // Surveillance-cam look (approved): the camera picture gets scanlines, grain
 // and a darker edge, with a CCTV-style date/time stamp, and a blinking red
 // "● REC" with a running timecode while recording.
@@ -18,11 +23,13 @@
 // =============================================================================
 
 import { useEffect, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { C } from "../theme.ts";
 import { abs, insetX, text } from "../layout.ts";
-import { Anchor, AppHeader, Box, ActionButton, Cursor, Grid, Label, Marker, Screen, SessionFooter } from "../ui.tsx";
+import { Anchor, AppHeader, Box, ActionButton, Cursor, Grid, Label, LINE_GLOW, Marker, SECTION_BORDER, Screen, SessionFooter } from "../ui.tsx";
 import { useTypedList } from "../hooks.ts";
 import { StaticNoise } from "../StaticNoise.tsx";
+import { LiveWaveform } from "../LiveWaveform.tsx";
 import recPlay from "../assets/figma/rec-play.svg";
 import recBracket from "../assets/figma/rec-bracket.png";
 import recCamera from "../assets/figma/rec-camera.svg";
@@ -53,10 +60,6 @@ const TIPS = [
 /** Guidance lines then tips: typed out in this order on the first Record page. */
 const COLUMN_TEXT = [...GUIDANCE, ...TIPS];
 
-/** Decorative mic-level bars in the "Device checks" strip (x 962 → 1013, as in Figma). */
-/** Mic-level icon in the "Device checks" strip: 13 bars, 3 px wide, 3 px apart (heights in px). */
-const AUDIO_BARS = [4, 8, 14, 20, 12, 24, 16, 24, 12, 20, 14, 8, 4];
-
 function formatTime(totalSeconds: number): string {
     const m = Math.floor(totalSeconds / 60);
     const s = totalSeconds % 60;
@@ -65,11 +68,34 @@ function formatTime(totalSeconds: number): string {
 
 /** Left edge of the guidance column (Figma x); it runs from here to the page's right edge. */
 const GUIDE_X = 1059;
+/** Centre of the camera block in Figma (camera panel x 33 → 1027): it stays centred on this point. */
+const CAMERA_CENTER = (33 + 1027) / 2;
+
+/**
+ * Like Anchor (ui.tsx), but its children stretch half as much as the page:
+ * their stretch factor is (--kx + 1) / 2, halfway between Figma's size (1) and
+ * the full stretch (--kx). Figma x `at` stays where it is on the stretched page,
+ * so a block centred on `at` stays centred.
+ */
+function HalfStretch({ at, children }: { at: number; children: ReactNode }) {
+    return (
+        <div style={{
+            position: "absolute", top: 0, width: 0, height: 0,
+            left: `calc(${at}px * var(--kx, 1) - ${at}px * ((var(--kx, 1) + 1) / 2))`,
+            "--kx-half": "calc((var(--kx, 1) + 1) / 2)",
+        } as CSSProperties}>
+            <div style={{ position: "absolute", left: 0, top: 0, width: 0, height: 0, "--kx": "var(--kx-half)" } as CSSProperties}>
+                {children}
+            </div>
+        </div>
+    );
+}
 
 export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenProps) {
     // First Record page only: the guidance and tips type out (approved); later
     // ones show them at once, since the user has already read them.
     const column = useTypedList(COLUMN_TEXT, 30, responseNumber === 1);
+    const micAnalyser = useMicAnalyser(stream);
     const [mode, setMode] = useState<Mode>("idle");
     const [seconds, setSeconds] = useState(0);
     const [recordingUrl, setRecordingUrl] = useState<string | null>(null);
@@ -146,9 +172,11 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                 statusMarkerX={1100} statusTextX={1140} statusY={22} statusCenter={1248}
             />
 
+            {/* Camera block (camera window + CAM/MIC strip): half-stretched, centred in its area */}
+            <HalfStretch at={CAMERA_CENTER}>
             {/* ── Camera preview ─────────────────────────────────────────── */}
             <Box x={33} y={144} w={994} h={649} border={2} color={C.cream80} bg={C.bg} style={{ borderRadius: 2 }} />
-            <div style={{ ...abs(33, 144, 994, 24), background: C.bg, border: `2px solid ${C.cream80}`, borderBottomWidth: 1 }}>
+            <div style={{ ...abs(33, 144, 994, 24), background: C.bg, border: SECTION_BORDER, boxShadow: LINE_GLOW }}>
                 <span style={{ ...abs(10, 4), ...text(11, C.cream80) }}>CAM FEED · LEARNER · LIVE</span>
                 <Anchor at={994}><span style={{ ...abs(947, 4), ...text(11, C.white27) }}>▪▪▪</span></Anchor>
             </div>
@@ -192,26 +220,22 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                 <img src={recBracket} alt="" style={{ ...abs(879.4, 658, 50.2, 50.2), opacity: 0.7, transform: "rotate(180deg)" }} />
             </Anchor>
 
-            {/* Device checks */}
-            <Box x={33} y={811} w={994} h={65} border={2} color={C.cream80} bg={C.bg} />
-            <Anchor at={33}>
-                <Label x={49} y={823} size={13} color={C.red}>◎</Label>
-                <Label x={63} y={819} size={20} color={C.cream80}>CAM ON</Label>
-                <div style={{ ...abs(143, 823, 1, 14), background: C.white20 }} />
-                <Label x={152} y={823} size={13} color={C.red}>♦</Label>
-                <Label x={165} y={820} size={20} color={C.cream80}>MIC ON</Label>
-            </Anchor>
-            {/* Mic-level icon: crisp bars at exact size, kept at the strip's right end */}
-            <Anchor at={1027}>
-                <div style={{ ...abs(934, 829, 75, 30), display: "flex", gap: 3, alignItems: "center" }}>
-                    {AUDIO_BARS.map((h, i) => (
-                        <span key={i} style={{
-                            width: 3, height: h, borderRadius: 1.5, flex: "none",
-                            background: i > 10 ? "rgba(238,238,204,0.4)" : i > 8 ? C.cream60 : C.cream80,
-                        }} />
-                    ))}
+            {/* Device checks (user request): CAM ON / MIC ON centred vertically and bigger
+                (24 px, was 20); at the right a wider, LIVE sound wave of the microphone that
+                jumps with your voice, like the video page's VOLUME LEVELS wave */}
+            <Box x={33} y={811} w={994} h={65} border={2} bg={C.bg} />
+            <div style={{ ...abs(33, 811, 994, 65), display: "flex", alignItems: "center", gap: 10, padding: "0 18px", boxSizing: "border-box" }}>
+                <span style={text(16, C.red)}>◎</span>
+                <span style={text(24, C.cream80)}>CAM ON</span>
+                <span style={{ width: 1, height: 22, background: C.white20, margin: "0 6px", flex: "none" }} />
+                <span style={text(16, C.red)}>♦</span>
+                <span style={text(24, C.cream80)}>MIC ON</span>
+                <div style={{ marginLeft: "auto", width: "42%", height: 41, position: "relative", flex: "none" }}>
+                    {/* ×4: a normal speaking voice (≈ 0.03–0.15 loudness) clearly lifts the wave */}
+                    <LiveWaveform analyser={micAnalyser} sensitivity={4} />
                 </div>
-            </Anchor>
+            </div>
+            </HalfStretch>
 
             {/* ── Guidance column ────────────────────────────────────────────
                 One full-height section like Video 1's Requirements column (approved):
@@ -258,8 +282,8 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                 })}
             </div>
 
-            {/* Controls: exact size; recording buttons at the left, Submit centred under the column */}
-            <Anchor at={33}>
+            {/* Controls: exact size; recording buttons under the camera block's left edge, Submit centred under the column */}
+            <HalfStretch at={CAMERA_CENTER}>
             {/* ── Controls ───────────────────────────────────────────────── */}
             <button
                 type="button" className="at-btn"
@@ -287,7 +311,7 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
             >
                 <span style={text(16, C.cream80)}>{reviewing ? "STOP REVIEW" : "REVIEW RESPONSE"}</span>
             </button>
-            </Anchor>
+            </HalfStretch>
 
             {/* Inside the guidance section, at its bottom: centred across the section
                 (approved), at the same height as the main button on every other page */}
@@ -303,11 +327,43 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
     );
 }
 
-const mediaStyle: React.CSSProperties = {
+const mediaStyle: CSSProperties = {
     width: "100%", height: "100%", objectFit: "cover", display: "block", transform: "scaleX(-1)",
     // Slightly washed-out, contrasty CCTV picture.
     filter: "saturate(0.7) contrast(1.12) brightness(0.95)",
 };
+
+// ─── Live microphone level (CAM/MIC strip) ────────────────────────────────────
+
+/**
+ * A Web Audio analyser on the microphone of `stream`, for the strip's live
+ * sound wave (user request). The mic is only analysed, never played back, so
+ * there is no echo. The capture pipeline and the recording are not affected.
+ */
+function useMicAnalyser(stream: MediaStream | null): AnalyserNode | null {
+    const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+    useEffect(() => {
+        if (!stream || stream.getAudioTracks().length === 0) return;
+        let ctx: AudioContext;
+        try {
+            ctx = new AudioContext();
+        } catch {
+            return;
+        }
+        let cancelled = false;
+        try {
+            const source = ctx.createMediaStreamSource(stream);
+            const node = ctx.createAnalyser();
+            node.fftSize = 1024;
+            source.connect(node);
+            ctx.resume().catch(() => undefined).finally(() => { if (!cancelled) setAnalyser(node); });
+        } catch (e) {
+            console.warn("[RecordScreen] live mic level unavailable:", e);
+        }
+        return () => { cancelled = true; ctx.close().catch(() => undefined); };
+    }, [stream]);
+    return stream ? analyser : null;
+}
 
 // ─── Surveillance-cam overlay (approved) ──────────────────────────────────────
 
@@ -315,7 +371,7 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /** Scanlines, grain, dark edges, a CCTV date stamp and the REC / PLAYBACK / STANDBY status. */
 function CamOverlay({ mode }: { mode: Mode }) {
-    const cover: React.CSSProperties = { position: "absolute", inset: 0, pointerEvents: "none" };
+    const cover: CSSProperties = { position: "absolute", inset: 0, pointerEvents: "none" };
     return (
         <>
             <div aria-hidden style={{ ...cover, background: "repeating-linear-gradient(to bottom, rgba(0,0,0,0.28) 0px, rgba(0,0,0,0.28) 1px, transparent 1px, transparent 3px)" }} />

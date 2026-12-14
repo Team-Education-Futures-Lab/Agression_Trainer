@@ -21,7 +21,8 @@ import { useEffect, useState } from "react";
 import { C } from "../theme.ts";
 import { abs, insetX, sxOff, text } from "../layout.ts";
 import {
-    Anchor, AppHeader, Box, ActionButton, FingerprintPanel, Grid, Label, Marker, PULSE, Screen, SessionFooter, TypedParagraphs,
+    Anchor, AppHeader, Box, ActionButton, FingerprintPanel, Grid, Label, LINE_GLOW, Marker, PULSE, Screen, SECTION_COLOR, SECTION_LINE,
+    SessionFooter, TypedParagraphs,
 } from "../ui.tsx";
 import { CRITERIA, RESULT_BREAKDOWN } from "../resultsData.ts";
 
@@ -90,7 +91,7 @@ export function ResultsScreen({ onDetails }: ResultsScreenProps) {
 
             <Grid x={0} y={166} w={730} h={555} cellW={36.5} cellH={39.564} line={2} color={C.gridFaint} />
             <Box x={13} y={158} w={698} h={536} border={4} color={C.cream60} />
-            {[183, 365, 548].map(x => <div key={x} style={{ ...abs(x - 1, 161, 2, 533), background: C.cream60 }} />)}
+            {[183, 365, 548].map(x => <div key={x} style={{ ...abs(x - SECTION_LINE / 2, 161, SECTION_LINE, 533), background: SECTION_COLOR, boxShadow: LINE_GLOW }} />)}
 
             {/* Columns take the same share of their slot as in Figma; their bars widen with them */}
             {COLUMNS.map((col, i) => (
@@ -169,7 +170,8 @@ function ChartColumn({ x, w, level, col }: { x: number; w: number; level: number
     const cells = Array.from({ length: 10 }, (_, i) => 10 - i); // 10 at the top … 1 at the bottom
     return (
         <>
-            <Box x={x} y={COL_Y} w={w} h={COL_H} border={COL_BORDER} color={C.cream60} bg={C.bg} />
+            {/* Grade column: keeps its thicker 3 px outline (approved earlier), in the shared section colour */}
+            <Box x={x} y={COL_Y} w={w} h={COL_H} border={COL_BORDER} color={SECTION_COLOR} bg={C.bg} custom />
             {cells.map((lvl, row) => {
                 const cellTop = COL_Y + COL_BORDER + row * CELL_H;
                 return (
@@ -178,7 +180,7 @@ function ChartColumn({ x, w, level, col }: { x: number; w: number; level: number
                         {row > 0 && <div style={{
                             position: "absolute", left: sxOff(x, COL_BORDER),
                             width: `calc(${w}px * var(--kx, 1) - ${2 * COL_BORDER}px)`,
-                            top: cellTop - DIVIDER / 2, height: DIVIDER, background: C.cream60,
+                            top: cellTop - DIVIDER / 2, height: DIVIDER, background: SECTION_COLOR,
                         }} />}
                         {/* Grade block: fills the cell's inside minus SEG_PAD on every side */}
                         {lvl <= level && (

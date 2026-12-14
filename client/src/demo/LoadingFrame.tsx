@@ -10,7 +10,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { C } from "./theme.ts";
 import { abs, sxOff, text } from "./layout.ts";
-import { Screen } from "./ui.tsx";
+import { LINE_GLOW, SECTION_BORDER, Screen } from "./ui.tsx";
 import { SignalStatic } from "./StaticNoise.tsx";
 import cornerTl from "./assets/figma/corner-tl.svg";
 import cornerTr from "./assets/figma/corner-tr.svg";
@@ -46,8 +46,8 @@ export function LoadingFrame({ label, blocks = 0, blockX = BLOCK_X, children }: 
     return (
         <Screen>
             {/* Outer 3 px frame and inner console box */}
-            <div style={{ ...abs(0, 0, 1439, 1020), border: `3px solid ${C.cream80}` }} />
-            <div style={{ ...abs(74, 113, 1290, 852), border: `2px solid ${C.cream80}` }} />
+            <div style={{ ...abs(0, 0, 1439, 1020), border: SECTION_BORDER, boxShadow: LINE_GLOW }} />
+            <div style={{ ...abs(74, 113, 1290, 852), border: SECTION_BORDER, boxShadow: LINE_GLOW }} />
 
             {/* Corner brackets — exact size, anchored to the inner box (x 74 → 1364) */}
             <img src={cornerTl} alt="" width={116} height={115}
@@ -82,7 +82,8 @@ export function LoadingFrame({ label, blocks = 0, blockX = BLOCK_X, children }: 
 
             {children}
 
-            <SignalStatic strength={0.5} holdMs={220} fadeMs={420} rest={0.05} res={240} />
+            {/* 6 blocks for every block before (user request): 240 × √6 ≈ 588 across */}
+            <SignalStatic strength={0.5} holdMs={220} fadeMs={420} rest={0.05} res={588} />
         </Screen>
     );
 }
