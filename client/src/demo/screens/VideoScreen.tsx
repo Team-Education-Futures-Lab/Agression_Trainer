@@ -32,7 +32,7 @@ import type { FaceMediaInfo } from "../faceVideos.ts";
 import { getGifDurationMs } from "../gifDuration.ts";
 import { GifPlayer } from "../GifPlayer.tsx";
 import { LiveWaveform } from "../LiveWaveform.tsx";
-import { setVideoPlaying } from "../typingSound.ts";
+import { setTypingSilent, setVideoPlaying } from "../typingSound.ts";
 import { setGlitchLevel } from "../crtState.ts";
 import { HudSphere, HudTerrain } from "../HudGraphics.tsx";
 import { SignalStatic } from "../StaticNoise.tsx";
@@ -54,6 +54,12 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
     const [playKey, setPlayKey] = useState(0);
     // Web Audio analyser of the playing voice clip; drives the live VOLUME LEVELS wave.
     const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+
+    // No typing sound on the video pages (user request), also after the voice ends.
+    useEffect(() => {
+        setTypingSilent(true);
+        return () => setTypingSilent(false);
+    }, []);
 
     // Screen glitches scale with the face's anger (approved): Neutral 0 … Livid 1.
     useEffect(() => {

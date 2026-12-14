@@ -21,9 +21,9 @@ import { isValidElement, useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { getGlitchEvery, getGlitchLevel } from "./crtState.ts";
 
-/** Page switch timing: collapse of the old page, then expansion of the new one (1.5× faster than first, user request). */
-const OFF_MS = 113;
-const ON_MS = 187;
+/** Page switch timing: collapse of the old page, then expansion of the new one (user requests: 1.5× faster, twice; was 170 + 280 ms). */
+const OFF_MS = 75;
+const ON_MS = 125;
 
 interface Shown { type: unknown; key: string | null; node: ReactNode }
 

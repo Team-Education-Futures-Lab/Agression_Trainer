@@ -68,6 +68,15 @@ export function setVideoPlaying(playing: boolean): void {
     if (playing) stopLoop(0.02);
 }
 
+/** True on the video pages: no typing sound there at all (user request), not even after the voice ends. */
+let silentPage = false;
+
+/** Called by the video pages on open (true) and close (false). */
+export function setTypingSilent(silent: boolean): void {
+    silentPage = silent;
+    if (silent) stopLoop(0.02);
+}
+
 function getContext(): AudioContext | null {
     if (!ctx) {
         try {
@@ -106,7 +115,7 @@ function loadClip(c: AudioContext): void {
 
 /** Called for every visible character typed (silently skipped if sound isn't allowed yet). */
 export function playTypeClick(): void {
-    if (videoPlaying) return;
+    if (videoPlaying || silentPage) return;
     const c = getContext();
     if (!c) return;
     loadClip(c);

@@ -42,8 +42,13 @@ const PIXEL = 3;
 const BAND = 2;
 
 const FONT = "'Share Tech Mono', 'MS Gothic', monospace";
-const ORANGE = "220,82,52";       // terrain / label orange, leaning blood-red (user request)
-const BLOOD = "226,68,22";        // blood-orange glyph callouts
+// Colours (user requests): the dark red-orange of the pixel faces (sampled from
+// the face GIFs, ≈ rgb(188, 84, 52)) mixed with blood-orange, then all nudged a
+// little towards red (green lowered by ~14), since pure orange looked too bright.
+const FACE_RED = "186,70,50";     // dark red-orange of the face frames, a bit redder
+const FACE_RED_LIGHT = "198,86,56";
+const BLOOD = "222,56,24";        // blood-orange (glyph callouts)
+const ORANGE = "228,72,34";       // brighter blood-orange: terrain peaks, box, ring, labels
 const CREAM = "238,238,204";
 
 /**
@@ -253,9 +258,9 @@ function buildMesh(): Mesh {
     }
     // Jitter every point a little along the surface: uneven triangles like the Figma picture.
     verts = verts.map(v => norm([v[0] + (rand() - 0.5) * 0.14, v[1] + (rand() - 0.5) * 0.14, v[2] + (rand() - 0.5) * 0.14]));
-    // Mostly orange (leaning less red, user request); about 1 line in 12 is cream.
-    const palette = [`232,104,60`, `240,126,70`, `222,86,58`, `240,126,70`, `232,104,60`, `222,86,58`,
-        `232,104,60`, `240,126,70`, `222,86,58`, `240,126,70`, `232,104,60`, CREAM];
+    // Face red-orange and blood-orange mixed (user request); about 1 line in 12 is cream.
+    const palette = [ORANGE, FACE_RED, BLOOD, FACE_RED_LIGHT, ORANGE, FACE_RED,
+        BLOOD, FACE_RED_LIGHT, ORANGE, FACE_RED, BLOOD, CREAM];
     const seen = new Set<string>();
     const edges: Mesh["edges"] = [];
     for (const [a, b, c] of faces) {
@@ -487,7 +492,9 @@ function makeTerrainDraw(): Draw {
             const len = Math.hypot(b.x - a.x, b.y - a.y);
             const n = Math.max(1, Math.floor(len / (2 * PIXEL)));
             const hgt = (a.hgt + b.hgt) / 2;
-            ctx.fillStyle = `rgba(${ORANGE},${(0.22 + 0.75 * Math.min(1, hgt * 1.15)).toFixed(3)})`;
+            // Low ground in the faces' dark red-orange, peaks in blood-orange.
+            const lift = Math.min(1, hgt * 1.15);
+            ctx.fillStyle = `rgba(${lift > 0.45 ? ORANGE : FACE_RED},${(0.3 + 0.67 * lift).toFixed(3)})`;
             for (let s = 0; s < n; s++) {
                 const f = s / n;
                 ctx.fillRect(a.x + (b.x - a.x) * f - PIXEL / 2, a.y + (b.y - a.y) * f - PIXEL / 2, PIXEL, PIXEL);
@@ -781,7 +788,7 @@ function makeSignalDraw(): Draw {
             }
         };
         // Top: cream line with a red shadow; bottom: red line with a faint cream shadow (as in Figma).
-        trace(topSamples, h * 0.3, h * 0.24, `rgba(${CREAM},0.9)`, "rgba(226,72,74,0.7)");
-        trace(bottomSamples, h * 0.72, h * 0.15, "rgba(226,72,74,0.95)", `rgba(${CREAM},0.35)`);
+        trace(topSamples, h * 0.3, h * 0.24, `rgba(${CREAM},0.9)`, `rgba(${FACE_RED},0.8)`);
+        trace(bottomSamples, h * 0.72, h * 0.15, `rgba(${ORANGE},0.95)`, `rgba(${FACE_RED},0.6)`);
     };
 }
