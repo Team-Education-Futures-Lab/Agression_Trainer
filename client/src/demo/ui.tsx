@@ -231,7 +231,7 @@ interface HeaderProps {
     /** "large" = Page 1 / Camera Record header (32 px title), "small" = all other screens. */
     variant?: "large" | "small";
     /** Right-hand status text, e.g. "VIDEO: 1". */
-    status: string;
+    status: ReactNode;
     statusSize?: number;
     statusMarkerX: number;
     statusTextX: number;
@@ -239,11 +239,19 @@ interface HeaderProps {
     statusColor?: string;
     /** Figma x of the centre of the section below the status; the status is centred over it. */
     statusCenter: number;
+    /**
+     * Centre only the status TEXT (e.g. "VIDEO: 2", label and number as one) on
+     * statusCenter, with the red marker sitting to its left (user request);
+     * otherwise marker + text are centred together.
+     */
+    centerText?: boolean;
 }
 
 export function AppHeader({
     variant = "small", status, statusSize = 32, statusMarkerX, statusTextX, statusY, statusColor = C.cream, statusCenter,
+    centerText = false,
 }: HeaderProps) {
+    const markerGap = statusTextX - statusMarkerX - 15;
     const large = variant === "large";
     return (
         <>
@@ -270,13 +278,20 @@ export function AppHeader({
                 </Anchor>
                 {/* Status (e.g. "VIDEO: 1"): exact size, centred over the section below it (approved);
                     marker-to-text gap as in Figma */}
-                <div style={{
-                    position: "absolute", left: sx(statusCenter), top: statusY, transform: "translateX(-50%)",
-                    display: "flex", alignItems: "flex-start", gap: statusTextX - statusMarkerX - 15, whiteSpace: "nowrap",
-                }}>
-                    <span className={PULSE} style={{ width: 15, height: 39, background: C.red, flex: "none" }} />
-                    <span style={text(statusSize, statusColor)}>{status}</span>
-                </div>
+                {centerText ? (
+                    <div style={{ position: "absolute", left: sx(statusCenter), top: statusY, transform: "translateX(-50%)", whiteSpace: "nowrap" }}>
+                        <span className={PULSE} style={{ position: "absolute", right: `calc(100% + ${markerGap}px)`, top: 0, width: 15, height: 39, background: C.red }} />
+                        <span style={text(statusSize, statusColor)}>{status}</span>
+                    </div>
+                ) : (
+                    <div style={{
+                        position: "absolute", left: sx(statusCenter), top: statusY, transform: "translateX(-50%)",
+                        display: "flex", alignItems: "flex-start", gap: markerGap, whiteSpace: "nowrap",
+                    }}>
+                        <span className={PULSE} style={{ width: 15, height: 39, background: C.red, flex: "none" }} />
+                        <span style={text(statusSize, statusColor)}>{status}</span>
+                    </div>
+                )}
             </div>
             <div style={{ ...abs(0, 0, 1440, 88), ...sectionLine(0, 0, 1440, 88), pointerEvents: "none" }} />
         </>

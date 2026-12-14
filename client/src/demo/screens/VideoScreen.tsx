@@ -24,7 +24,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClipData } from "@ar-training/shared";
 import { C } from "../theme.ts";
-import { abs, insetX, text } from "../layout.ts";
+import { abs, COUNTER_GAP, insetX, text } from "../layout.ts";
 import { useTypewriter } from "../hooks.ts";
 import { ActionButton, Anchor, AppHeader, Box, Cursor, Grid, Label, Marker, Screen, SessionFooter } from "../ui.tsx";
 import { getFaceMedia } from "../faceVideos.ts";
@@ -79,9 +79,9 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
     return (
         <Screen>
             <AppHeader
-                variant={large ? "large" : "small"} status={`VIDEO: ${videoNumber}`} statusSize={36}
+                variant={large ? "large" : "small"} status={<>VIDEO:<span style={{ marginLeft: COUNTER_GAP }}>{videoNumber}</span></>} statusSize={36}
                 statusMarkerX={L.status.markerX} statusTextX={L.status.textX} statusY={L.status.y}
-                statusCenter={L.statusCenter}
+                statusCenter={L.statusCenter} centerText={!large}
             />
 
             <Grid {...L.grid} />
@@ -89,11 +89,12 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
             {/* Video window: takes the same share of the video area as in Figma (≈ 93 % of the width,
                 ≈ 92 % of the height), so a gap stays around it and the grid shows through; on wide
                 screens it becomes wider rather than square */}
-            <Box {...L.window} border={4} color={C.cream60} style={{ overflow: "hidden" }}>
+            <Box {...L.window} border={4} color={C.cream60} style={{ overflow: "hidden", ...WINDOW_LINE }}>
                 <FaceMedia key={playKey} face={face} onEnded={() => setEnded(true)} onAnalyser={setAnalyser} />
                 {/* Signal-in static: the picture "tunes in" when the face starts (approved) */}
-                {/* Finer static: 4 blocks for every block before (user request) */}
-                <SignalStatic key={`signal-${playKey}`} strength={0.8} holdMs={380} fadeMs={500} res={360} />
+                {/* Finer static (4 blocks for every block before) that holds 150 ms and fades
+                    out over 250 ms (user requests). The only place this static is used. */}
+                <SignalStatic key={`signal-${playKey}`} strength={0.8} holdMs={150} fadeMs={250} res={360} />
             </Box>
             {/* Replay: on the window's bottom-right corner */}
             <Anchor at={L.window.x + L.window.w}>
@@ -113,7 +114,7 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
             {L.transcriptBars.map((b, i) => <Box key={i} {...b} color={C.cream60} />)}
             <Anchor at={L.leftCenter}>
                 <Marker x={L.transcriptTitleX} y={735} w={15} h={27} />
-                <Label x={L.transcriptTitleX + 19} y={735} size={24}>VIDEO TRANSCRIPT</Label>
+                <Label x={L.transcriptTitleX + 19} y={735} size={24}>VIDEO TRANSCRIPT:</Label>
             </Anchor>
             <Box {...L.transcriptBox} border={2} color={C.cream60} />
             <Transcript key={playKey} text={face.transcript} x={L.transcriptTextX} y={L.transcriptTextY} w={L.transcriptTextW} size={L.transcriptSize} />
@@ -135,6 +136,19 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
 }
 
 // ─── Layout constants (Figma coordinates) ─────────────────────────────────────
+
+/**
+ * The video window's outline (user requests): 75 % of the shared 4 px line,
+ * then 75 % of that (≈ 2.25 px). Browsers draw borders in whole pixels, so it
+ * is 2 px: 1 px inside + 1 px outside the edge, centred like the other lines.
+ */
+const WINDOW_LINE_IN = 1;
+const WINDOW_LINE_OUT = 1;
+const WINDOW_LINE: React.CSSProperties = {
+    borderTopWidth: WINDOW_LINE_IN, borderRightWidth: WINDOW_LINE_IN,
+    borderBottomWidth: WINDOW_LINE_IN, borderLeftWidth: WINDOW_LINE_IN,
+    outlineWidth: WINDOW_LINE_OUT,
+};
 
 /**
  * Video 1. The Requirements column takes 40 % of the page width (x 864 → 1440,
@@ -183,8 +197,8 @@ const STANDARD = {
     // narrower transcript box (approved).
     transcriptTextX: 41, transcriptTextY: 810, transcriptTextW: 683, transcriptSize: 24,
     leftCenter: 365,
-    /** Header status: centred at 3/5 of the HUD column's width (730 + 0.6 × 710). */
-    statusCenter: 730 + 0.6 * 710,
+    /** Header status: the text "VIDEO: n" (label and number as one) centred over the sphere panel (x 1125 → 1440), user requests. */
+    statusCenter: (1125 + 1440) / 2,
 };
 
 // ─── Pieces ───────────────────────────────────────────────────────────────────
@@ -385,8 +399,8 @@ function RequirementsPanel({ analyser, intensity }: { analyser: AnalyserNode | n
             <Box x={x0} y={88} w={1440 - x0} h={886} border={2} color={C.cream70} />
             {/* Heading keeps its size at the column's left; the list uses the column's width */}
             <Anchor at={x0}>
-                <Marker x={x0 + 21} y={111} w={15} h={35} />
-                <Label x={x0 + 53} y={110} size={32}>{"REQUIREMENTS >"}</Label>
+                <Marker x={x0 + HEADER_MARKER_X} y={111} w={15} h={35} />
+                <Label x={x0 + HEADER_TEXT_X} y={110} size={32}>REQUIREMENTS:</Label>
             </Anchor>
             <div style={{ position: "absolute", top: 190, ...insetX(x0, 1440, 21, 30), display: "flex", flexDirection: "column", gap: 22 }}>
                 {items.map(t => (
@@ -397,18 +411,24 @@ function RequirementsPanel({ analyser, intensity }: { analyser: AnalyserNode | n
                 ))}
             </div>
 
-            {/* VOLUME LEVELS: live sound wave of the voice clip, between the list and RECORD ANSWER */}
-            <Box x={x0} y={590} w={1440 - x0} h={54} border={1} color={C.cream80} />
+            {/* VOLUME LEVELS: live sound wave of the voice clip, between the list and RECORD ANSWER.
+                Header like REQUIREMENTS (user request): 32 px, marker and text on the same
+                vertical lines; the bar is 12 px taller (66) to fit it */}
+            <Box x={x0} y={590} w={1440 - x0} h={66} border={1} color={C.cream80} />
             <Anchor at={x0}>
-                <Marker x={x0 + 41} y={603} w={15} h={27} />
-                <Label x={x0 + 70} y={603} size={24}>VOLUME LEVELS</Label>
+                <Marker x={x0 + HEADER_MARKER_X} y={605} w={15} h={35} />
+                <Label x={x0 + HEADER_TEXT_X} y={603} size={32}>VOLUME LEVELS:</Label>
             </Anchor>
-            <div style={hudSlot(x0, 1440, 644, 190)}>
+            <div style={hudSlot(x0, 1440, 656, 178)}>
                 <LiveWaveform analyser={analyser} intensity={intensity} />
             </div>
         </>
     );
 }
+
+/** Section headers in the right-hand columns: marker and text this far in from the section's left edge (all aligned, user request). */
+const HEADER_MARKER_X = 21;
+const HEADER_TEXT_X = 53;
 
 /** Inner area of a HUD section (Figma x0 → x1, top y, height h) minus a 16 px margin. */
 const HUD_PAD = 16;
@@ -435,9 +455,11 @@ function HudPanels({ analyser, intensity }: { analyser: AnalyserNode | null; int
                 <HudSphere />
             </div>
 
+            {/* Same size as on Video 1 (32 px) and on the same vertical lines as CURRENT STATS
+                below it (user request) */}
             <Anchor at={730}>
-                <Marker x={771} y={449} w={15} h={27} />
-                <Label x={800} y={449} size={24}>VOLUME LEVELS</Label>
+                <Marker x={730 + HEADER_MARKER_X} y={445} w={15} h={35} />
+                <Label x={730 + HEADER_TEXT_X} y={443} size={32}>VOLUME LEVELS:</Label>
             </Anchor>
             {/* Live sound wave of the voice clip (approved) */}
             <div style={hudSlot(730, 1440, 494, 227)}>
@@ -465,8 +487,10 @@ function CurrentStats({ x0, showBars = false }: { x0: number; showBars?: boolean
             <Box x={x0} y={721} w={STATS_W} h={54} border={2} color={C.cream60} />
             <Box x={x0} y={775} w={STATS_W} h={199} border={2} color={C.cream80} />
             <Anchor at={x0}>
-                <Marker x={x0 + 21} y={734} w={15} h={30} />
-                <Label x={x0 + 43} y={735} size={24}>CURRENT STATS:</Label>
+                {/* Marker and text on the same vertical lines as VOLUME LEVELS above (user request);
+                    24 px so it fits its 277 px wide section */}
+                <Marker x={x0 + HEADER_MARKER_X} y={734} w={15} h={30} />
+                <Label x={x0 + HEADER_TEXT_X} y={735} size={24}>CURRENT STATS:</Label>
                 {showBars && [bar(20, 796), bar(37, 796), bar(20, 840, 25), bar(37, 840, 25), bar(54, 840, 25), bar(20, 885), bar(20, 930)]}
             </Anchor>
         </>

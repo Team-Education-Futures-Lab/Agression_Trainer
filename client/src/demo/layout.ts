@@ -108,3 +108,9 @@ export function sectionLine(x: number, y: number, w: number, h: number): CSSProp
         boxShadow: LINE_GLOW,
     };
 }
+
+/**
+ * Gap between a header counter's label and its number ("VIDEO:" 2, "RESPONSE:" 1),
+ * in px: closer than a full space (≈ 20 px at 36 px), user request.
+ */
+export const COUNTER_GAP = 8;

@@ -3,15 +3,14 @@
 // The progress bar is stepped by useProgress() in hooks.ts
 // (Figma frames A1…A5 show 2, 5, 9, 13 and 17 blocks).
 //
-// Signal-in static (approved): a burst of TV static when the screen opens,
-// fading to a faint static that stays while it loads.
+// No TV static here (user request: too much visual clutter on top of the page
+// switch); the signal-in static only plays in the video windows.
 // =============================================================================
 
 import type { CSSProperties, ReactNode } from "react";
 import { C } from "./theme.ts";
 import { abs, sectionLine, sxOff, text } from "./layout.ts";
 import { Screen } from "./ui.tsx";
-import { SignalStatic } from "./StaticNoise.tsx";
 import cornerTl from "./assets/figma/corner-tl.svg";
 import cornerTr from "./assets/figma/corner-tr.svg";
 import cornerBl from "./assets/figma/corner-bl.svg";
@@ -81,9 +80,6 @@ export function LoadingFrame({ label, blocks = 0, blockX = BLOCK_X, children }: 
             ))}
 
             {children}
-
-            {/* 6 blocks for every block before (user request): 240 × √6 ≈ 588 across */}
-            <SignalStatic strength={0.5} holdMs={220} fadeMs={420} rest={0.05} res={588} />
         </Screen>
     );
 }

@@ -76,7 +76,7 @@ export function HomeScreen({ onAccept, initialPopupOpen = false }: HomeScreenPro
                         <span style={text(13, C.white27)}>{s.tag}</span>
                     </div>
                     <p style={{ position: "absolute", left: 22, top: 51, right: 22, ...text(17, C.cream), lineHeight: 1.2 }}>
-                        {s.title}
+                        {`${s.title}:`}
                         {i === 2 && <span style={{ ...text(18, C.white27), marginLeft: 6 }}>◉</span>}
                     </p>
                     <div style={{ position: "absolute", left: 22, top: 85, right: 22, height: 2, background: C.maroon }} />

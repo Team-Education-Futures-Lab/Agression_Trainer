@@ -27,7 +27,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { C } from "../theme.ts";
-import { abs, insetX, sectionLine, text } from "../layout.ts";
+import { abs, COUNTER_GAP, insetX, sectionLine, text } from "../layout.ts";
 import { Anchor, AppHeader, Box, ActionButton, Cursor, Grid, Label, Marker, Screen, SessionFooter } from "../ui.tsx";
 import { useTypedList } from "../hooks.ts";
 import { StaticNoise } from "../StaticNoise.tsx";
@@ -60,6 +60,20 @@ const TIPS = [
 
 /** Guidance lines then tips: typed out in this order on the first Record page. */
 const COLUMN_TEXT = [...GUIDANCE, ...TIPS];
+
+/**
+ * Guidance column text (user request: bigger, headers left-aligned like the
+ * other section headers): headers 28 px (was 24), text 22 px (was 20).
+ */
+const HEADER_SIZE = 28;
+const BODY_SIZE = 22;
+/** Height of the two header bars (user request: taller, 64 px; was 50). */
+const HEADER_H = 64;
+/** Top of the TIPS LIST bar: moved down 22 px (was 323) to make room for the taller RECORD YOUR RESPONSE bar. */
+const TIPS_Y = 345;
+/** Section header layout used across the app: marker and text this far in from the section's left edge. */
+const HEADER_MARKER_X = 21;
+const HEADER_TEXT_X = 53;
 
 /** Left edge of the guidance column (Figma x); it runs from here to the page's right edge. */
 const GUIDE_X = 1059;
@@ -167,8 +181,10 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
     return (
         <Screen outer>
             <AppHeader
-                variant="large" status={`RESPONSE: ${responseNumber}`} statusSize={36}
-                statusMarkerX={1100} statusTextX={1140} statusY={22} statusCenter={1248}
+                variant="large" status={<>RESPONSE:<span style={{ marginLeft: COUNTER_GAP }}>{responseNumber}</span></>} statusSize={36}
+                statusMarkerX={1100} statusTextX={1140} statusY={22}
+                // The text "RESPONSE: n" (label and number as one) centred over the guidance column, like VIDEO: n (user request)
+                statusCenter={(GUIDE_X + 1440) / 2} centerText
             />
 
             {/* Camera block (camera window + CAM/MIC strip): half-stretched, centred in its area */}
@@ -237,16 +253,18 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                 Figma's spacing, moved up with the section's top (120 → 88). Submit
                 sits inside it, at the bottom. */}
             <Box x={GUIDE_X} y={88} w={1440 - GUIDE_X} h={886} border={2} color={C.cream80} bg={C.bg} />
-            <Box x={GUIDE_X} y={88} w={1440 - GUIDE_X} h={50} border={2} color={C.cream80} />
-            <Anchor at={1248}>
-                <Marker x={1089} y={103} w={9} h={21} />
-                <Label x={1131} y={99} size={24} color={C.cream80}>RECORD YOUR RESPONSE</Label>
+            <Box x={GUIDE_X} y={88} w={1440 - GUIDE_X} h={HEADER_H} border={2} color={C.cream80} />
+            {/* Header: left-aligned like every other section header (marker 21 px and text
+                53 px in from the section's left edge) and bigger (28 px, was 24), user request */}
+            <Anchor at={GUIDE_X}>
+                <Marker x={GUIDE_X + HEADER_MARKER_X} y={88 + (HEADER_H - 30) / 2} w={15} h={30} />
+                <Label x={GUIDE_X + HEADER_TEXT_X} y={88 + (HEADER_H - 30) / 2 - 1} size={HEADER_SIZE} color={C.cream80}>RECORD YOUR RESPONSE:</Label>
             </Anchor>
-            <div style={{ position: "absolute", top: 159, ...insetX(GUIDE_X, 1440, 15, 6), display: "flex", flexDirection: "column", gap: 0 }}>
+            <div style={{ position: "absolute", top: 88 + HEADER_H + 21, ...insetX(GUIDE_X, 1440, 15, 6), display: "flex", flexDirection: "column", gap: 0 }}>
                 {GUIDANCE.map((g, i) => column.shown[i] !== null && (
                     <div key={g} style={{ position: "relative", paddingLeft: 15 }}>
-                        <span style={{ position: "absolute", left: 0, top: 5, width: 7, height: 19, background: C.cream80 }} />
-                        <p style={{ ...text(20, C.cream80), lineHeight: 1.55, whiteSpace: "normal" }}>
+                        <span style={{ position: "absolute", left: 0, top: 6, width: 7, height: 21, background: C.cream80 }} />
+                        <p style={{ ...text(BODY_SIZE, C.cream80), lineHeight: 1.45, whiteSpace: "normal" }}>
                             {column.shown[i]}
                             {column.active === i && <Cursor w={8} h={18} />}
                         </p>
@@ -254,19 +272,19 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                 ))}
             </div>
 
-            <Box x={GUIDE_X} y={323} w={1440 - GUIDE_X} h={50} border={2} color={C.cream80} />
-            <Anchor at={1248}>
-                <Marker x={1131} y={337} w={9} h={21} />
-                <Label x={1183} y={335} size={24} color={C.cream80}>TIPS LIST</Label>
+            <Box x={GUIDE_X} y={TIPS_Y} w={1440 - GUIDE_X} h={HEADER_H} border={2} color={C.cream80} />
+            <Anchor at={GUIDE_X}>
+                <Marker x={GUIDE_X + HEADER_MARKER_X} y={TIPS_Y + (HEADER_H - 30) / 2} w={15} h={30} />
+                <Label x={GUIDE_X + HEADER_TEXT_X} y={TIPS_Y + (HEADER_H - 30) / 2 - 1} size={HEADER_SIZE} color={C.cream80}>TIPS LIST:</Label>
             </Anchor>
-            <div style={{ ...abs(1081, 416, 334, 1), background: "rgba(105,15,35,0.27)" }} />
-            <div style={{ position: "absolute", top: 409, ...insetX(GUIDE_X, 1440, 13, 6), display: "flex", flexDirection: "column", gap: 34 }}>
+            <div style={{ ...abs(1081, TIPS_Y + HEADER_H + 43, 334, 1), background: "rgba(105,15,35,0.27)" }} />
+            <div style={{ position: "absolute", top: TIPS_Y + HEADER_H + 36, ...insetX(GUIDE_X, 1440, 13, 6), display: "flex", flexDirection: "column", gap: 34 }}>
                 {TIPS.map((t, j) => {
                     const i = GUIDANCE.length + j;
                     return column.shown[i] !== null && (
                         <div key={t} style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
                             <span style={{ ...text(32, C.cream90), lineHeight: "30px", width: 16, flex: "none" }}>♦</span>
-                            <p style={{ ...text(20, C.cream80), lineHeight: 1.74, whiteSpace: "normal" }}>
+                            <p style={{ ...text(BODY_SIZE, C.cream80), lineHeight: 1.6, whiteSpace: "normal" }}>
                                 {column.shown[i]}
                                 {column.active === i && <Cursor w={8} h={18} />}
                             </p>

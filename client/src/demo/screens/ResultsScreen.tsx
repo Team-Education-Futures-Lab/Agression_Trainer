@@ -150,7 +150,7 @@ export function ResultsScreen({ onDetails }: ResultsScreenProps) {
             {/* Renamed to "Review details" (approved); marker + text centred in the bar */}
             <div style={{ ...abs(730, 721, 710, 57), display: "flex", alignItems: "center", justifyContent: "center", gap: 14 }}>
                 <span className={PULSE} style={{ width: 15, height: 27, background: C.red, flex: "none" }} />
-                <span style={text(26, C.cream)}>Review details</span>
+                <span style={text(26, C.cream)}>Review details:</span>
             </div>
             {/* Empty until GET DETAILS: then the fingerprint is placed, and Details opens */}
             <FingerprintPanel mode={printing ? "printing" : "empty"} onPrinted={onDetails} />
