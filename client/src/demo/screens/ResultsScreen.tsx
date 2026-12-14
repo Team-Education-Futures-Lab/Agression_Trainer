@@ -25,6 +25,7 @@ import {
     SessionFooter, TypedParagraphs,
 } from "../ui.tsx";
 import { CRITERIA, RESULT_BREAKDOWN } from "../resultsData.ts";
+import { REVIEW_GLITCH_EVERY, REVIEW_GLITCH_LEVEL, setGlitchLevel } from "../crtState.ts";
 
 interface ResultsScreenProps {
     onDetails: () => void;
@@ -55,6 +56,9 @@ const SCALE_SIZE = 24;
 const SCALE_W = 48;
 const SCALE_GAP = 4;
 
+/** Raw Stats cells: x 0 → 183 → 365 → 548 → 730, so the last one ends exactly on the column line. */
+const RAW_W = [183, 182, 183, 182];
+
 /** Build-up timing: first block after the page has switched on, then one block per step, columns staggered. */
 const BUILD_START_MS = 350;
 const BUILD_STEP_MS = 110;
@@ -74,12 +78,17 @@ function segmentColor(level: number): string {
 export function ResultsScreen({ onDetails }: ResultsScreenProps) {
     // GET DETAILS first prints the fingerprint; Details opens when it is done.
     const [printing, setPrinting] = useState(false);
+    // Screen glitches noticeable here too (user request): a medium level.
+    useEffect(() => {
+        setGlitchLevel(REVIEW_GLITCH_LEVEL, REVIEW_GLITCH_EVERY);
+        return () => setGlitchLevel(0);
+    }, []);
     return (
         <Screen>
             <AppHeader status="REVIEW YOUR RESULTS" statusMarkerX={1052} statusTextX={1088} statusY={27} statusCenter={1085} />
 
             {/* ── Chart ──────────────────────────────────────────────────── */}
-            <Box x={0} y={88} w={732} h={54} border={2} color={C.cream60} />
+            <Box x={0} y={88} w={730} h={54} border={2} color={C.cream60} />
             {/* Section titles stay centred in their bar; the tag stays at the bar's right end */}
             <Anchor at={366}>
                 <Marker x={238} y={102} w={15} h={27} />
@@ -111,14 +120,14 @@ export function ResultsScreen({ onDetails }: ResultsScreenProps) {
                 const x = [0, 183, 365, 548][i];
                 return (
                     <div key={c.short}>
-                        <Box x={x} y={775} w={i === 1 ? 182 : 183} h={199} border={1} color={C.cream60} />
+                        <Box x={x} y={775} w={RAW_W[i]} h={199} border={1} color={C.cream60} />
                         {/* Name (marker + text) centred in the cell, bigger: 24 px (was 20) */}
-                        <div style={{ ...abs(x, 784, i === 1 ? 182 : 183, 46), display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }}>
+                        <div style={{ ...abs(x, 784, RAW_W[i], 46), display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }}>
                             <span className={PULSE} style={{ width: 11, height: 24, background: C.red, flex: "none" }} />
                             <span style={text(24, C.cream)}>{c.short}:</span>
                         </div>
                         {/* Score: bigger (56 px, was 40), centred in the space under the name */}
-                        <div style={{ ...abs(x, 826, i === 1 ? 182 : 183, 148), display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <div style={{ ...abs(x, 826, RAW_W[i], 148), display: "flex", alignItems: "center", justifyContent: "center" }}>
                             <CountUp to={c.score} col={i} />
                         </div>
                     </div>
@@ -137,9 +146,9 @@ export function ResultsScreen({ onDetails }: ResultsScreenProps) {
             </div>
 
             {/* ── Details call-to-action ─────────────────────────────────── */}
-            <Box x={731} y={721} w={709} h={57} border={2} color={C.cream80} />
+            <Box x={730} y={721} w={710} h={57} border={2} color={C.cream80} />
             {/* Renamed to "Review details" (approved); marker + text centred in the bar */}
-            <div style={{ ...abs(731, 721, 709, 57), display: "flex", alignItems: "center", justifyContent: "center", gap: 14 }}>
+            <div style={{ ...abs(730, 721, 710, 57), display: "flex", alignItems: "center", justifyContent: "center", gap: 14 }}>
                 <span className={PULSE} style={{ width: 15, height: 27, background: C.red, flex: "none" }} />
                 <span style={text(26, C.cream)}>Review details</span>
             </div>

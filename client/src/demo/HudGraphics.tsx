@@ -52,7 +52,10 @@ const CREAM = "238,238,204";
  * 0.6–1.8 s, and some bands jitter by one pixel every frame. Offsets in
  * graphics pixels.
  */
-function makeDistortion() {
+/** Distortion of the video pages' sphere and terrain (user request: halved from 1, less prominent). */
+const HUD_DISTORTION = 0.5;
+
+function makeDistortion(strength: number) {
     let nextTear = 0.8;
     let tearEnd = 0;
     let tears: { y0: number; y1: number; dx: number }[] = [];
@@ -63,27 +66,31 @@ function makeDistortion() {
             if (t >= nextTear) {
                 tears = Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => {
                     const y0 = Math.random() * rows;
-                    return { y0, y1: y0 + 2 + Math.random() * 8, dx: (Math.random() < 0.5 ? -1 : 1) * (2 + Math.floor(Math.random() * 4)) };
+                    return { y0, y1: y0 + 2 + Math.random() * 8, dx: (Math.random() < 0.5 ? -1 : 1) * Math.max(1, Math.round((2 + Math.floor(Math.random() * 4)) * strength)) };
                 });
                 tearEnd = t + 0.1 + Math.random() * 0.15;
-                nextTear = t + 0.6 + Math.random() * 1.2;
+                nextTear = t + (0.6 + Math.random() * 1.2) / strength;
             }
             if (t > tearEnd) tears = [];
             wave = ((t / 1.6) % 1) * (rows + 30) - 15;
             jitter = new Map();
-            for (let y = 0; y < rows; y += BAND) if (Math.random() < 0.08) jitter.set(y, Math.random() < 0.5 ? -1 : 1);
+            for (let y = 0; y < rows; y += BAND) if (Math.random() < 0.08 * strength) jitter.set(y, Math.random() < 0.5 ? -1 : 1);
         },
         offset(y: number): number {
             for (const tr of tears) if (y >= tr.y0 && y < tr.y1) return tr.dx;
             const d = y - wave;
-            if (Math.abs(d) < 10) return Math.round(3 * Math.sin(d * 0.6));
+            if (Math.abs(d) < 10) return Math.round(3 * strength * Math.sin(d * 0.6));
             return jitter.get(y) ?? 0;
         },
     };
 }
 
 /** Runs `makeDraw()`'s drawing function every frame, sized to the element, pixelated and distorted. */
-function useHudCanvas(ref: RefObject<HTMLCanvasElement | null>, makeDraw: () => Draw, fps = 30): void {
+/**
+ * `distortion` scales the VHS distortion: 1 = the video pages' HUD; the Details
+ * page panels use less so what happens in them is easier to make out (user request).
+ */
+function useHudCanvas(ref: RefObject<HTMLCanvasElement | null>, makeDraw: () => Draw, distortionStrength = HUD_DISTORTION, fps = 30): void {
     useEffect(() => {
         const canvas = ref.current;
         const ctx = canvas?.getContext("2d");
@@ -93,7 +100,7 @@ function useHudCanvas(ref: RefObject<HTMLCanvasElement | null>, makeDraw: () => 
         const txt = sharp.getContext("2d");
         if (!canvas || !ctx || !g || !txt) return;
         const draw = makeDraw();
-        const distortion = makeDistortion();
+        const distortion = makeDistortion(distortionStrength);
         let w = 0;
         let h = 0;
         let ratio = 1;
@@ -149,7 +156,7 @@ function useHudCanvas(ref: RefObject<HTMLCanvasElement | null>, makeDraw: () => 
         };
         raf = requestAnimationFrame(loop);
         return () => { cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("resize", resize); };
-    }, [ref, makeDraw, fps]);
+    }, [ref, makeDraw, distortionStrength, fps]);
 }
 
 const canvasStyle = {
@@ -386,6 +393,8 @@ function makeSphereDraw(): Draw {
 
 // ─── Terrain ──────────────────────────────────────────────────────────────────
 
+/** The floating box ("P-04") turns once every BOX_SPIN_S seconds (the sphere takes 32 s). */
+const BOX_SPIN_S = 8;
 /** Grid points across (x) and in depth (z). */
 const GX = 28;
 const GZ = 16;
@@ -491,12 +500,26 @@ function makeTerrainDraw(): Draw {
         ctx.fillStyle = `rgba(${ORANGE},0.95)`;
         ctx.lineWidth = PIXEL;
 
-        // Box ("P-04") standing on the surface, with a dotted bracket around it.
-        const bx = -0.42;
-        const bz = -0.25;
-        const base = terrainHeight(bx, bz, t);
-        const corners = [-1, 1].flatMap(sx2 => [-1, 1].flatMap(sz2 => [0, 0.62].map(dh =>
-            project(bx + sx2 * 0.07, bz + sz2 * 0.09, base + dh))));
+        // Box ("P-04", user request): floats on its own in the upper left instead of
+        // standing on the land, bigger, spinning around its vertical axis (one turn
+        // every BOX_SPIN_S, faster than the sphere) and hovering gently.
+        const hover = Math.sin(t * 0.9);
+        const alt = 2.4 + 0.3 * hover;
+        // Above and left of the land's far-left corner, so it never touches the grid.
+        const boxCx = rx + rw * 0.11;
+        const boxCy = ry + rh * 0.32 + 3 * hover;
+        const hw = rw * 0.04;           // half width
+        const hd = hw * 0.7;            // half depth
+        const tall = hw * 3.2;          // height
+        const spin = (t / BOX_SPIN_S) * Math.PI * 2;
+        const cs = Math.cos(spin);
+        const sn = Math.sin(spin);
+        const corners = [-1, 1].flatMap(sx2 => [-1, 1].flatMap(sz2 => [0, 1].map(top => {
+            const x1 = sx2 * hw * cs + sz2 * hd * sn;
+            const z1 = -sx2 * hw * sn + sz2 * hd * cs;
+            // Seen slightly from above: depth (z1) shifts points up/down a little.
+            return { x: boxCx + x1, y: boxCy + tall / 2 - top * tall + z1 * 0.35 };
+        })));
         // corners: index = (sx2? 4:0) + (sz2? 2:0) + (top? 1:0)
         const edge = (a: number, b: number) => { ctx.moveTo(corners[a].x, corners[a].y); ctx.lineTo(corners[b].x, corners[b].y); };
         ctx.beginPath();
@@ -551,7 +574,7 @@ function makeTerrainDraw(): Draw {
         const el = 12 + 2 * Math.sin(t * 0.13 + 1);
         label("PERSPECTIVE FIELD / LOCAL AREA", rx + 2, ry + 10);
         label(`AZ ${az.toFixed(1)}°  EL ${el.toFixed(1)}°`, rx + rw - 2, ry + 10, "right");
-        label(`P-04 / ALT ${(base * 3.4 + 0.62 * 3.4).toFixed(2)}`, lx + 2, ly - 3);
+        label(`P-04 / ALT ${alt.toFixed(2)}`, lx + 2, ly - 3);
         label(`Δ ${(Math.sin(t * 0.3) * 0.5 + 0.5).toFixed(3)} / T+${Math.floor(t).toString().padStart(4, "0")}`, lx + 2, ly + 10);
         label("P-01", rp.x + rw * 0.05, rp.y + 3);
         label("RES 0.25 M", rx + 2, ry + rh - 4);
@@ -570,16 +593,19 @@ function makeTerrainDraw(): Draw {
 /** Console log of the Details page: random log lines typed fast at the bottom, scrolling up. */
 export function HudConsole() {
     const ref = useRef<HTMLCanvasElement | null>(null);
-    useHudCanvas(ref, makeConsoleDraw);
+    useHudCanvas(ref, makeConsoleDraw, DETAILS_DISTORTION);
     return <canvas ref={ref} aria-hidden style={canvasStyle} />;
 }
 
 /** Two-line signal monitor of the Details page, scrolling right → left at a constant speed. */
 export function HudSignal() {
     const ref = useRef<HTMLCanvasElement | null>(null);
-    useHudCanvas(ref, makeSignalDraw);
+    useHudCanvas(ref, makeSignalDraw, DETAILS_DISTORTION);
     return <canvas ref={ref} aria-hidden style={canvasStyle} />;
 }
+
+/** Distortion of the Details page panels: less than the video pages' HUD (user requests: 0.55, then 0.3). */
+const DETAILS_DISTORTION = 0.3;
 
 /** Console typing speed (characters per second) and line height (page px). */
 const CONSOLE_CPS = 110;
@@ -695,14 +721,16 @@ function makeSignal(kind: "beat" | "wave"): () => number {
         base += (target - base) * 0.06;
         if (kind === "beat") {
             if (beat.length === 0 && --untilBeat <= 0) {
-                const a = 0.6 + Math.random() * 0.4;
+                const a = 0.8 + Math.random() * 0.2;
                 const shape = [0.1, -0.25, 1, -0.85, 0.35, -0.15, 0.05];
                 beat = shape.flatMap((v, i) => {
                     const next = shape[i + 1] ?? 0;
-                    const steps = 2 + Math.floor(Math.random() * 2);
+                    // 3–4 samples per step: wider, easier-to-read beats (user request).
+                    const steps = 3 + Math.floor(Math.random() * 2);
                     return Array.from({ length: steps }, (_, s) => (v + (next - v) * (s / steps)) * a);
                 });
-                untilBeat = 35 + Math.random() * 90;
+                // A beat every 18–45 samples (was 35–125): more frequent (user request).
+                untilBeat = 18 + Math.random() * 27;
             }
             const spike = beat.length ? beat.shift() ?? 0 : 0;
             return Math.max(-1, Math.min(1, base + spike + (Math.random() - 0.5) * 0.06));
@@ -753,7 +781,7 @@ function makeSignalDraw(): Draw {
             }
         };
         // Top: cream line with a red shadow; bottom: red line with a faint cream shadow (as in Figma).
-        trace(topSamples, h * 0.3, h * 0.2, `rgba(${CREAM},0.9)`, "rgba(226,72,74,0.7)");
+        trace(topSamples, h * 0.3, h * 0.24, `rgba(${CREAM},0.9)`, "rgba(226,72,74,0.7)");
         trace(bottomSamples, h * 0.72, h * 0.15, "rgba(226,72,74,0.95)", `rgba(${CREAM},0.35)`);
     };
 }

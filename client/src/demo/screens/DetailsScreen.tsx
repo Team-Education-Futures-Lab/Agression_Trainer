@@ -17,12 +17,14 @@
 // =============================================================================
 
 import { C } from "../theme.ts";
-import { abs, insetX, LINE_GLOW, SECTION_COLOR, SECTION_LINE, sectionLine, text } from "../layout.ts";
+import { abs, insetX, SECTION_COLOR, SECTION_LINE, sectionLine, sxOff, text } from "../layout.ts";
 import {
     Anchor, AppHeader, BackButton, Box, ActionButton, ConsoleButton, FingerprintPanel, Label, Marker, Screen,
     SessionFooter, TypedParagraphs,
 } from "../ui.tsx";
 import { CRITERIA } from "../resultsData.ts";
+import { useEffect } from "react";
+import { REVIEW_GLITCH_EVERY, REVIEW_GLITCH_LEVEL, setGlitchLevel } from "../crtState.ts";
 import { HudConsole, HudSignal } from "../HudGraphics.tsx";
 
 interface DetailsScreenProps {
@@ -34,11 +36,27 @@ interface DetailsScreenProps {
     onTryAgain: () => void;
 }
 
+/**
+ * The selected row's glow: outside its top, bottom and left lines only. No inner
+ * glow: that bled onto the row's open right edge as a faint line (user request).
+ */
+const ROW_GLOW = [
+    "0 -4px 6px -2px rgba(238,238,204,0.4)", "0 4px 6px -2px rgba(238,238,204,0.4)", "-4px 0 6px -2px rgba(238,238,204,0.4)",
+];
+
+/** Half width of the cover over the column line beside the selected row: the line (2 px each side) + its 6 px glow + 2 px spare. */
+const COVER_HALF = SECTION_LINE / 2 + 6 + 2;
+
 const HEADER_Y = [142, 303, 460, 621];
 const ROW_Y = [198, 357, 516, 678];
 const ROW_H = [105, 105, 105, 98];
 
 export function DetailsScreen({ index, onSelect, onBack, showTryAgain, onTryAgain }: DetailsScreenProps) {
+    // Screen glitches noticeable here too (user request): a medium level.
+    useEffect(() => {
+        setGlitchLevel(REVIEW_GLITCH_LEVEL, REVIEW_GLITCH_EVERY);
+        return () => setGlitchLevel(0);
+    }, []);
     const criterion = CRITERIA[index];
     const paragraphs = criterion.detail;
 
@@ -48,7 +66,7 @@ export function DetailsScreen({ index, onSelect, onBack, showTryAgain, onTryAgai
 
             {/* Column headers */}
             <Box x={0} y={88} w={730} h={54} border={1} color={C.cream60} />
-            <Box x={731} y={88} w={709} h={54} border={1} color={C.cream60} />
+            <Box x={730} y={88} w={710} h={54} border={1} color={C.cream60} />
             {/* Section titles stay centred in their bars; the tag stays at the bar's right end */}
             <Anchor at={365}>
                 <Marker x={186} y={102} w={15} h={27} />
@@ -64,7 +82,13 @@ export function DetailsScreen({ index, onSelect, onBack, showTryAgain, onTryAgai
 
             {/* Right panel, with an opening where the active row connects to it */}
             <Box x={730} y={88} w={710} h={886} border={2} color={C.cream70} />
-            <div style={{ ...abs(729, ROW_Y[index] + 2, 4, ROW_H[index] - 4), background: C.bg }} />
+            {/* Covers the column line beside the selected row, so the row opens into the panel.
+                Wide enough to hide the line's glow too: a narrower cover left the glow on
+                either side as a faint outline (user request). */}
+            <div style={{
+                position: "absolute", left: sxOff(730, -COVER_HALF), width: 2 * COVER_HALF,
+                top: ROW_Y[index] + SECTION_LINE / 2, height: ROW_H[index] - SECTION_LINE, background: C.bg,
+            }} />
 
             {/* Criteria rows */}
             {CRITERIA.map((c, i) => {
@@ -73,21 +97,30 @@ export function DetailsScreen({ index, onSelect, onBack, showTryAgain, onTryAgai
                 const rowH = ROW_H[i];
                 return (
                     <div key={c.label}>
-                        <Box x={0} y={HEADER_Y[i]} w={732} h={57} border={1} color={C.cream60} />
+                        <Box x={0} y={HEADER_Y[i]} w={730} h={57} border={1} color={C.cream60} />
                         <Anchor at={0}>
                             <Marker x={31} y={HEADER_Y[i] + 15} w={13} h={25} />
                             <Label x={51} y={HEADER_Y[i] + 15} size={24}>{`${c.label}:`}</Label>
                         </Anchor>
 
                         <div style={{
-                            ...abs(0, rowY, active ? 733 : 732, rowH),
-                            // Shared section line; the selected row stays open on the right, so
-                            // there its outer half is drawn as shadows on three sides only.
+                            // Ends exactly on the column line (x 730), like every panel on this page;
+                            // the selected row reaches across the (covered) line into the panel.
+                            ...abs(0, rowY, 730, rowH),
+                            ...(active ? { width: `calc(730px * var(--kx, 1) + ${SECTION_LINE}px)` } : {}),
+                            // Shared section line; the selected row stays open on the right.
+                            // Its top / bottom / left lines are real borders, grown by half a line
+                            // so they sit centred on the row's edges like every other line, and
+                            // its glow is clipped exactly at the open right edge: shadows there
+                            // left a faint 1 px line (user request).
                             ...(active ? {
-                                borderStyle: "solid", borderColor: SECTION_COLOR, borderWidth: SECTION_LINE / 2, borderRight: "none",
-                                borderLeftWidth: SECTION_LINE,
-                                boxShadow: `0 -${SECTION_LINE / 2}px 0 0 ${SECTION_COLOR}, 0 ${SECTION_LINE / 2}px 0 0 ${SECTION_COLOR}, ${LINE_GLOW}`,
-                            } : sectionLine(0, rowY, 732, rowH)),
+                                top: rowY - SECTION_LINE / 2, height: rowH + SECTION_LINE,
+                                borderStyle: "solid", borderColor: SECTION_COLOR, borderWidth: SECTION_LINE, borderRight: "none",
+                                boxShadow: ROW_GLOW.join(", "),
+                                // 2 px in from the right edge, so not even an anti-aliased pixel of
+                                // glow shows there (that part of the row lies over the cover anyway).
+                                clipPath: "inset(-12px 2px -12px -12px)",
+                            } : sectionLine(0, rowY, 730, rowH)),
                         }} />
                         <Anchor at={0}>
                             <Label x={active ? 48 : 31} y={rowY + 30} size={40}>{`${c.score}/10`}</Label>
@@ -123,7 +156,7 @@ export function DetailsScreen({ index, onSelect, onBack, showTryAgain, onTryAgai
             </div>
 
             {/* Decorative bottom panels */}
-            <Box x={0} y={773} w={732} h={201} border={2} color={C.cream60} />
+            <Box x={0} y={773} w={730} h={201} border={2} color={C.cream60} />
             <Box x={730} y={773} w={710} h={201} border={2} color={C.cream60} />
             {/* Decorative image boxes take the same share of the panel as in Figma; the pictures
                 inside keep their proportions (console log at its Figma crop, signal fills its box) */}

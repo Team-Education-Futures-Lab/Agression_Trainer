@@ -11,7 +11,7 @@
 //
 // Adjusted as asked: played lower (PITCH 0.7 ≈ 6 semitones down; slowing the
 // clip is what lowers it, so its rhythm is 30 % slower too), with its sharpest
-// highs softened (DARKEN_HZ), and at 35 % of the clip's own volume (VOLUME).
+// highs softened (DARKEN_HZ), and at 30 % of the clip's own volume (VOLUME).
 //
 // If the clip can't be loaded, a soft synthesised "bip" per character is
 // played instead (scheduleBlip, the previous sound).
@@ -27,8 +27,8 @@
 
 import clipUrl from "./assets/faces/Digital Typing Sound Effect.mp3?url";
 
-/** Loudness: 35 % of the clip's own volume (80 %, then 65 %, then 60 % and 90 % of that, user requests). */
-const VOLUME = 0.35;
+/** Loudness: exactly 30 % of the clip's own volume (user request; was 35 %). */
+const VOLUME = 0.3;
 /** Playback rate: below 1 lowers the pitch (0.7 ≈ 6 semitones lower; was 0.8, user request). */
 const PITCH = 0.7;
 /** Gentle low-pass, in Hz: takes the edge off the highest frequencies so it sounds less high-pitched. */

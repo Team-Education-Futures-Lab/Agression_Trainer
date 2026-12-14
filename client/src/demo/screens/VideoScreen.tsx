@@ -154,7 +154,8 @@ const LARGE = {
     // Full-width transcript again: CURRENT STATS was removed from Video 1 (approved).
     transcriptBars: [{ x: 0, y: 721, w: LARGE_SPLIT, h: 54, border: 1 }],
     transcriptTitleX: 325,
-    transcriptBox: { x: 0, y: 775, w: LARGE_SPLIT - 1, h: 199 },
+    // Ends exactly on the Requirements column's line (x 864), so the lines meet as one.
+    transcriptBox: { x: 0, y: 775, w: LARGE_SPLIT, h: 199 },
     // 28 px (approved) so the longest (Livid) text fits the transcript box.
     transcriptTextX: 45, transcriptTextY: 835, transcriptTextW: 800, transcriptSize: 28,
     /** Centre of the video area (transcript title). */
