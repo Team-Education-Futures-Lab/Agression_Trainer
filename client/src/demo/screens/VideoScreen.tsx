@@ -15,12 +15,16 @@
 //   • Rewind (bottom-right of the video window) plays the ≤ 1 s loading
 //     sequence, then restarts voice + face from the beginning (no page reload,
 //     so the session and earlier recordings are kept).
+//   • Effects (approved): TV static "finds the signal" when the face starts;
+//     the CRT glitches get stronger with the face's anger (crtState.ts); on
+//     Videos 2–4 the HUD sphere rotates, the terrain slowly changes shape
+//     (HudGraphics.tsx) and the CURRENT STATS bars flicker.
 // =============================================================================
 
 import { useEffect, useRef, useState } from "react";
 import type { ClipData } from "@ar-training/shared";
 import { C } from "../theme.ts";
-import { abs, fitImage, insetX, text } from "../layout.ts";
+import { abs, insetX, text } from "../layout.ts";
 import { useTypewriter } from "../hooks.ts";
 import { ActionButton, Anchor, AppHeader, Box, Cursor, Grid, Label, Marker, Screen, SessionFooter } from "../ui.tsx";
 import { getFaceMedia } from "../faceVideos.ts";
@@ -29,10 +33,11 @@ import { getGifDurationMs } from "../gifDuration.ts";
 import { GifPlayer } from "../GifPlayer.tsx";
 import { LiveWaveform } from "../LiveWaveform.tsx";
 import { setVideoPlaying } from "../typingSound.ts";
+import { setGlitchLevel } from "../crtState.ts";
+import { HudSphere, HudTerrain } from "../HudGraphics.tsx";
+import { SignalStatic } from "../StaticNoise.tsx";
 import { RewindLoadingScreen } from "./LoadingScreens.tsx";
 import rewindIcon from "../assets/figma/rewind-icon.png";
-import hudTerrain from "../assets/figma/hud-terrain.png";
-import hudSphere from "../assets/figma/hud-sphere.png";
 
 interface VideoScreenProps {
     clip: ClipData;
@@ -49,6 +54,12 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
     const [playKey, setPlayKey] = useState(0);
     // Web Audio analyser of the playing voice clip; drives the live VOLUME LEVELS wave.
     const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+
+    // Screen glitches scale with the face's anger (approved): Neutral 0 … Livid 1.
+    useEffect(() => {
+        setGlitchLevel((face.level - 1) / 4);
+        return () => setGlitchLevel(0);
+    }, [face.level]);
 
     if (rewinding) {
         return <RewindLoadingScreen onDone={() => { setRewinding(false); setPlayKey(k => k + 1); }} />;
@@ -74,6 +85,8 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
                 screens it becomes wider rather than square */}
             <Box {...L.window} border={4} color={C.cream60} style={{ overflow: "hidden" }}>
                 <FaceMedia key={playKey} face={face} onEnded={() => setEnded(true)} onAnalyser={setAnalyser} />
+                {/* Signal-in static: the picture "tunes in" when the face starts (approved) */}
+                <SignalStatic key={`signal-${playKey}`} strength={0.8} holdMs={380} fadeMs={500} />
             </Box>
             {/* Replay: on the window's bottom-right corner */}
             <Anchor at={L.window.x + L.window.w}>
@@ -395,9 +408,6 @@ function hudSlot(x0: number, x1: number, y: number, h: number): React.CSSPropert
     return { position: "absolute", top: y + HUD_PAD, height: h - 2 * HUD_PAD, ...insetX(x0, x1, HUD_PAD, HUD_PAD) };
 }
 
-/** hud-sphere.png is 4000 px wide with the sphere spanning 3022 px of it (transparent margin). */
-const SPHERE_ZOOM = 4000 / 3022;
-
 /** Pages 2–4 right column (decorative HUD panels from the prototype). */
 function HudPanels({ analyser, intensity }: { analyser: AnalyserNode | null; intensity: number }) {
     return (
@@ -407,15 +417,14 @@ function HudPanels({ analyser, intensity }: { analyser: AnalyserNode | null; int
             <Box x={1125} y={88} w={315} h={343} border={2} color={C.cream80} />
             <Box x={730} y={88} w={710} h={886} border={2} color={C.cream70} />
 
-            {/* Decorative pictures: no frame; each fills its section as far as it can
-                without overflowing (16 px margin), keeping its own proportions */}
-            <div style={hudSlot(730, 1125, 88, 343)}>
-                <img src={hudTerrain} alt="" style={{ ...fitImage("contain"), opacity: 0.92 }} />
+            {/* Decorative HUD pictures, now animated (approved, HudGraphics.tsx): no frame; each
+                fills its section as far as it can without overflowing (16 px margin), keeping
+                the proportions of the Figma pictures they replace */}
+            <div style={{ ...hudSlot(730, 1125, 88, 343), opacity: 0.92 }}>
+                <HudTerrain />
             </div>
             <div style={hudSlot(1125, 1440, 88, 343)}>
-                {/* The PNG has a transparent margin around the sphere; zoom past it so the
-                    sphere itself fills the section (it still never overflows) */}
-                <img src={hudSphere} alt="" style={{ ...fitImage("contain"), transform: `scale(${SPHERE_ZOOM})` }} />
+                <HudSphere />
             </div>
 
             <Anchor at={730}>
@@ -438,7 +447,11 @@ function HudPanels({ analyser, intensity }: { analyser: AnalyserNode | null; int
  * CURRENT STATS section: removed again, approved).
  */
 function CurrentStats({ x0, showBars = false }: { x0: number; showBars?: boolean }) {
-    const bar = (dx: number, y: number, h = 26) => <Marker key={`${dx}-${y}`} x={x0 + dx} y={y} w={12} h={h} color={C.cream80} />;
+    // Telemetry (approved): each bar flickers slightly, out of step with the others.
+    const bar = (dx: number, y: number, h = 26) => (
+        <Marker key={`${dx}-${y}`} x={x0 + dx} y={y} w={12} h={h} color={C.cream80}
+                className="at-flicker" style={{ animationDelay: `${-((dx * 7 + y * 13) % 32) / 10}s` }} />
+    );
     return (
         <>
             <Box x={x0} y={721} w={STATS_W} h={54} border={2} color={C.cream60} />

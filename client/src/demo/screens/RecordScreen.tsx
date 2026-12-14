@@ -8,6 +8,10 @@
 //   DELETE RESPONSE  — hidden for now (approved).
 //   Submit >         — ends this round: calls onSubmit → sendClipEnded().
 //
+// Surveillance-cam look (approved): the camera picture gets scanlines, grain
+// and a darker edge, with a CCTV-style date/time stamp, and a blinking red
+// "● REC" with a running timecode while recording.
+//
 // Note: the backend receives camera/mic frames for the whole round (video page
 // + this page) through the existing capture pipeline, exactly as before. The
 // local recording only powers "Review Response"; it is never uploaded.
@@ -18,6 +22,7 @@ import { C } from "../theme.ts";
 import { abs, insetX, text } from "../layout.ts";
 import { Anchor, AppHeader, Box, ActionButton, Cursor, Grid, Label, Marker, Screen, SessionFooter } from "../ui.tsx";
 import { useTypedList } from "../hooks.ts";
+import { StaticNoise } from "../StaticNoise.tsx";
 import recPlay from "../assets/figma/rec-play.svg";
 import recBracket from "../assets/figma/rec-bracket.png";
 import recCamera from "../assets/figma/rec-camera.svg";
@@ -167,6 +172,7 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                         <img src={recCamera} alt="" width={124} height={124}
                              style={{ position: "absolute", left: "calc(50% - 62px)", top: 168, width: 124, height: 124 }} />
                     )}
+                    {(stream || reviewing) && <CamOverlay mode={mode} />}
                 </Box>
             {/* Corner brackets and REC status keep their size and hug the frame's corners */}
             <Anchor at={107}>
@@ -299,4 +305,64 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
 
 const mediaStyle: React.CSSProperties = {
     width: "100%", height: "100%", objectFit: "cover", display: "block", transform: "scaleX(-1)",
+    // Slightly washed-out, contrasty CCTV picture.
+    filter: "saturate(0.7) contrast(1.12) brightness(0.95)",
 };
+
+// ─── Surveillance-cam overlay (approved) ──────────────────────────────────────
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** Scanlines, grain, dark edges, a CCTV date stamp and the REC / PLAYBACK / STANDBY status. */
+function CamOverlay({ mode }: { mode: Mode }) {
+    const cover: React.CSSProperties = { position: "absolute", inset: 0, pointerEvents: "none" };
+    return (
+        <>
+            <div aria-hidden style={{ ...cover, background: "repeating-linear-gradient(to bottom, rgba(0,0,0,0.28) 0px, rgba(0,0,0,0.28) 1px, transparent 1px, transparent 3px)" }} />
+            <StaticNoise opacity={0.1} res={300} />
+            <div aria-hidden style={{ ...cover, background: "radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(0,0,0,0.5) 100%)" }} />
+            <div style={{ position: "absolute", top: 43, right: 75, display: "flex", alignItems: "center", gap: 8 }}>
+                {mode === "recording" ? <RecTimecode /> : (
+                    <span style={text(18, C.cream60)}>{mode === "reviewing" ? "▶ PLAYBACK" : "STANDBY"}</span>
+                )}
+            </div>
+            <div style={{ position: "absolute", left: 75, bottom: 40 }}>
+                <CctvClock />
+            </div>
+        </>
+    );
+}
+
+/** "● REC 00:00:12:08": hours, minutes, seconds and frames (25 per second) since recording started. */
+function RecTimecode() {
+    const [start] = useState(() => performance.now());
+    const [now, setNow] = useState(start);
+    useEffect(() => {
+        const id = setInterval(() => setNow(performance.now()), 40);
+        return () => clearInterval(id);
+    }, []);
+    const ms = Math.max(0, now - start);
+    const total = Math.floor(ms / 1000);
+    const frames = Math.floor((ms % 1000) / 40);
+    return (
+        <>
+            <span style={{ ...text(18, "#e31616"), animation: "at-blink 1s step-end infinite" }}>●</span>
+            <span style={text(18, "#e31616")}>REC</span>
+            <span style={text(18, C.cream80)}>
+                {`${pad2(Math.floor(total / 3600))}:${pad2(Math.floor(total / 60) % 60)}:${pad2(total % 60)}:${pad2(frames)}`}
+            </span>
+        </>
+    );
+}
+
+/** Live CCTV date/time stamp, e.g. "CAM 01 · 14.12.2026 10:21:33". */
+function CctvClock() {
+    const [now, setNow] = useState(() => new Date());
+    useEffect(() => {
+        const id = setInterval(() => setNow(new Date()), 1000);
+        return () => clearInterval(id);
+    }, []);
+    const date = `${pad2(now.getDate())}.${pad2(now.getMonth() + 1)}.${now.getFullYear()}`;
+    const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+    return <span style={text(16, C.cream60)}>{`CAM 01 · ${date} ${time}`}</span>;
+}

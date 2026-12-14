@@ -175,6 +175,7 @@ export function Demo() {
             if (review.page === "details") {
                 const allViewed = viewedDetails.every(Boolean);
                 return <DetailsScreen
+                    key={`details-${review.index}`}
                     index={review.index}
                     onSelect={openDetails}
                     onBack={() => setReview({ page: "results" })}

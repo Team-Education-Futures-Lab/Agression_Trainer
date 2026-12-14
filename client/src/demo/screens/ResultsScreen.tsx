@@ -7,15 +7,21 @@
 //   Final Result Breakdown — the prototype's text (SAMPLE DATA, RESULT_BREAKDOWN),
 //                            typed out; it replaces the AI feedback (approved).
 //   Raw Stats Performance  — the four criteria (SAMPLE DATA, see resultsData.ts).
-//   GET DETAILS >          — opens the Details pages.
+//   GET DETAILS >          — "places" the fingerprint pixel by pixel in the
+//                            empty fingerprint box, then opens the Details
+//                            pages (approved).
+//
+// Build-up (approved): the chart's grade blocks power on one by one from the
+// bottom, column after column, and each Raw Stats score counts up with them.
 //
 // No "<BACK" here: the user cannot return to earlier videos (approved).
 // =============================================================================
 
+import { useEffect, useState } from "react";
 import { C } from "../theme.ts";
 import { abs, insetX, sxOff, text } from "../layout.ts";
 import {
-    Anchor, AppHeader, Box, ActionButton, FingerprintPanel, Grid, Label, Marker, Screen, SessionFooter, TypedParagraphs,
+    Anchor, AppHeader, Box, ActionButton, FingerprintPanel, Grid, Label, Marker, PULSE, Screen, SessionFooter, TypedParagraphs,
 } from "../ui.tsx";
 import { CRITERIA, RESULT_BREAKDOWN } from "../resultsData.ts";
 
@@ -48,6 +54,13 @@ const SCALE_SIZE = 24;
 const SCALE_W = 48;
 const SCALE_GAP = 4;
 
+/** Build-up timing: first block after the page has switched on, then one block per step, columns staggered. */
+const BUILD_START_MS = 350;
+const BUILD_STEP_MS = 110;
+const BUILD_COLUMN_MS = 200;
+/** When the block for `level` in column `col` appears (the score shows `level` at the same moment). */
+const blockDelay = (col: number, level: number) => BUILD_START_MS + col * BUILD_COLUMN_MS + (level - 1) * BUILD_STEP_MS;
+
 /** 1–2 dark red · 3–4 red · 5–6 light red · 7–8 cream · 9–10 bright cream. */
 function segmentColor(level: number): string {
     if (level <= 2) return C.seg1;
@@ -58,6 +71,8 @@ function segmentColor(level: number): string {
 }
 
 export function ResultsScreen({ onDetails }: ResultsScreenProps) {
+    // GET DETAILS first prints the fingerprint; Details opens when it is done.
+    const [printing, setPrinting] = useState(false);
     return (
         <Screen>
             <AppHeader status="REVIEW YOUR RESULTS" statusMarkerX={1052} statusTextX={1088} statusY={27} statusCenter={1085} />
@@ -79,7 +94,7 @@ export function ResultsScreen({ onDetails }: ResultsScreenProps) {
 
             {/* Columns take the same share of their slot as in Figma; their bars widen with them */}
             {COLUMNS.map((col, i) => (
-                <ChartColumn key={i} x={col.x} w={col.w} level={CRITERIA[i]?.score ?? 0} />
+                <ChartColumn key={i} x={col.x} w={col.w} level={CRITERIA[i]?.score ?? 0} col={i} />
             ))}
 
             {/* ── Raw stats (SAMPLE DATA) ────────────────────────────────── */}
@@ -98,12 +113,12 @@ export function ResultsScreen({ onDetails }: ResultsScreenProps) {
                         <Box x={x} y={775} w={i === 1 ? 182 : 183} h={199} border={1} color={C.cream60} />
                         {/* Name (marker + text) centred in the cell, bigger: 24 px (was 20) */}
                         <div style={{ ...abs(x, 784, i === 1 ? 182 : 183, 46), display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }}>
-                            <span style={{ width: 11, height: 24, background: C.red, flex: "none" }} />
+                            <span className={PULSE} style={{ width: 11, height: 24, background: C.red, flex: "none" }} />
                             <span style={text(24, C.cream)}>{c.short}:</span>
                         </div>
                         {/* Score: bigger (56 px, was 40), centred in the space under the name */}
                         <div style={{ ...abs(x, 826, i === 1 ? 182 : 183, 148), display: "flex", alignItems: "center", justifyContent: "center" }}>
-                            <span style={text(56, C.cream)}>{`${c.score}/10`}</span>
+                            <CountUp to={c.score} col={i} />
                         </div>
                     </div>
                 );
@@ -124,14 +139,15 @@ export function ResultsScreen({ onDetails }: ResultsScreenProps) {
             <Box x={731} y={721} w={709} h={57} border={2} color={C.cream80} />
             {/* Renamed to "Review details" (approved); marker + text centred in the bar */}
             <div style={{ ...abs(731, 721, 709, 57), display: "flex", alignItems: "center", justifyContent: "center", gap: 14 }}>
-                <span style={{ width: 15, height: 27, background: C.red, flex: "none" }} />
+                <span className={PULSE} style={{ width: 15, height: 27, background: C.red, flex: "none" }} />
                 <span style={text(26, C.cream)}>Review details</span>
             </div>
-            <FingerprintPanel />
+            {/* Empty until GET DETAILS: then the fingerprint is placed, and Details opens */}
+            <FingerprintPanel mode={printing ? "printing" : "empty"} onPrinted={onDetails} />
             {/* Own Figma size; same centre point as the main button on every other page */}
             <ActionButton
                 label="GET DETAILS >" w={300} h={74} marker={{ x: 18, w: 15, h: 35 }} labelX={52}
-                onClick={onDetails}
+                disabled={printing} onClick={() => setPrinting(true)}
             />
 
             <SessionFooter />
@@ -139,7 +155,17 @@ export function ResultsScreen({ onDetails }: ResultsScreenProps) {
     );
 }
 
-function ChartColumn({ x, w, level }: { x: number; w: number; level: number }) {
+/** Raw Stats score that counts up in step with its chart column's blocks. */
+function CountUp({ to, col }: { to: number; col: number }) {
+    const [value, setValue] = useState(0);
+    useEffect(() => {
+        const timers = Array.from({ length: to }, (_, i) => setTimeout(() => setValue(i + 1), blockDelay(col, i + 1)));
+        return () => timers.forEach(clearTimeout);
+    }, [to, col]);
+    return <span style={text(56, C.cream)}>{`${value}/10`}</span>;
+}
+
+function ChartColumn({ x, w, level, col }: { x: number; w: number; level: number; col: number }) {
     const cells = Array.from({ length: 10 }, (_, i) => 10 - i); // 10 at the top … 1 at the bottom
     return (
         <>
@@ -163,6 +189,7 @@ function ChartColumn({ x, w, level }: { x: number; w: number; level: number }) {
                                 top: cellTop + DIVIDER / 2 + SEG_PAD,
                                 height: CELL_H - DIVIDER - 2 * SEG_PAD,
                                 background: segmentColor(lvl),
+                                animation: `at-block-in 260ms ease-out ${blockDelay(col, lvl)}ms both`,
                             }} />
                         )}
                         {/* Scale number: right-aligned against the column's left edge, centred on its row */}

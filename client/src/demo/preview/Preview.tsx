@@ -166,6 +166,7 @@ export function Preview() {
         case "details": {
             const index = Math.min(num("i", 1), 4) - 1;
             screen = <DetailsScreen
+                key={`details-${index}`}
                 index={index}
                 onSelect={openDetails}
                 onBack={() => go("results")}

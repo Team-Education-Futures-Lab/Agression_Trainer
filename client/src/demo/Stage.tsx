@@ -7,11 +7,15 @@
 // is passed to every screen as the CSS variable --kx (see layout.ts), which
 // stretches panels, borders and grids horizontally while text and images keep
 // their proportions. Narrower windows fall back to a uniform fit (--kx = 1).
+//
+// The current screen is shown through CrtScreen (Crt.tsx): the CRT overlay,
+// glitch bursts and the old-TV page switch (approved).
 // =============================================================================
 
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { C, STAGE_H, STAGE_W, injectGlobalStyles } from "./theme.ts";
+import { CrtScreen } from "./Crt.tsx";
 
 injectGlobalStyles();
 
@@ -44,7 +48,7 @@ export function Stage({ children }: { children: ReactNode }) {
                     transform: `scale(${fit.scale})`, transformOrigin: "top left",
                     "--kx": String(fit.kx),
                 } as CSSProperties}>
-                    {children}
+                    <CrtScreen>{children}</CrtScreen>
                 </div>
             </div>
         </div>

@@ -72,6 +72,48 @@ export function injectGlobalStyles(): void {
         .at-scroll { scrollbar-width: thin; scrollbar-color: rgba(238,238,204,0.4) transparent; }
         .at-scroll::-webkit-scrollbar { width: 6px; }
         .at-scroll::-webkit-scrollbar-thumb { background: rgba(238,238,204,0.4); }
+
+        /* ── CRT look (approved; see Crt.tsx) ───────────────────────────────── */
+        /* Phosphor glow: every text gets a soft halo in its own colour. */
+        .at-crt * { text-shadow: 0 0 6px color-mix(in srgb, currentColor 45%, transparent); }
+        /* Red channel markers pulse gently like status lights. */
+        .at-pulse { animation: at-pulse 2.6s ease-in-out infinite; }
+        @keyframes at-pulse {
+            0%, 100% { opacity: 1; box-shadow: 0 0 7px rgba(227,22,22,0.55); }
+            50%      { opacity: 0.55; box-shadow: 0 0 0 rgba(227,22,22,0); }
+        }
+        /* Faint, irregular brightness flicker of the whole tube. */
+        @keyframes at-flicker-tube {
+            0%, 100% { opacity: 0; } 7% { opacity: 0.6; } 9% { opacity: 0.1; } 31% { opacity: 0.35; }
+            33% { opacity: 0; } 58% { opacity: 0.5; } 61% { opacity: 0.15; } 83% { opacity: 0.45; }
+        }
+        /* Slow bright band rolling down the screen (old CRT refresh). */
+        @keyframes at-roll { from { transform: translateY(-160px); } to { transform: translateY(1184px); } }
+        /* Telemetry: small HUD blocks flicker slightly. */
+        .at-flicker { animation: at-flicker 3.2s steps(1, end) infinite; }
+        @keyframes at-flicker {
+            0%, 100% { opacity: 1; } 12% { opacity: 0.55; } 14% { opacity: 1; } 47% { opacity: 0.8; }
+            49% { opacity: 1; } 71% { opacity: 0.4; } 72% { opacity: 1; }
+        }
+        /* Page switch: the old page collapses to a bright line, the new one expands from it. */
+        @keyframes at-crt-off {
+            0%   { transform: scale(1, 1);     filter: brightness(1); }
+            70%  { transform: scale(1, 0.006); filter: brightness(2.2); }
+            100% { transform: scale(0, 0.006); filter: brightness(3); }
+        }
+        @keyframes at-crt-on {
+            0%   { transform: scale(0, 0.006); filter: brightness(3); }
+            30%  { transform: scale(1, 0.006); filter: brightness(2.4); }
+            100% { transform: scale(1, 1);     filter: brightness(1); }
+        }
+        @keyframes at-crt-line-off { 0% { opacity: 0; transform: scaleX(1); } 60% { opacity: 1; transform: scaleX(1); } 100% { opacity: 1; transform: scaleX(0); } }
+        @keyframes at-crt-line-on  { 0% { opacity: 1; transform: scaleX(0); } 30% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1); } }
+        /* Results: a grade block "powers on" with a short bright flash. */
+        @keyframes at-block-in {
+            0%   { opacity: 0; filter: brightness(1); }
+            35%  { opacity: 1; filter: brightness(2.2); }
+            100% { opacity: 1; filter: brightness(1); }
+        }
     `;
     document.head.appendChild(style);
 }

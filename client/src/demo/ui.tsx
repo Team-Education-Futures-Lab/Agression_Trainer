@@ -9,6 +9,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { C, FONT } from "./theme.ts";
 import { abs, absFixed, fitImage, sx, sxOff, text } from "./layout.ts";
 import { useTypewriter } from "./hooks.ts";
+import { FingerprintPrint } from "./FingerprintPrint.tsx";
 import logoAudioLines from "./assets/figma/logo-audio-lines.svg";
 import fingerprintImg from "./assets/figma/fingerprint.png";
 import fpCornerTl from "./assets/figma/fp-corner-tl.svg";
@@ -61,18 +62,29 @@ interface BoxProps {
     children?: ReactNode;
 }
 
+/** Phosphor glow on outlined panels and buttons (approved CRT look): a faint halo inside and out. */
+export const LINE_GLOW = "0 0 5px rgba(238,238,204,0.10), inset 0 0 5px rgba(238,238,204,0.06)";
+
 /** Outlined rectangle. */
 export function Box({ x, y, w, h, border = 1, color = C.cream60, bg = "transparent", style, children }: BoxProps) {
     return (
-        <div style={{ ...abs(x, y, w, h), border: border ? `${border}px solid ${color}` : "none", background: bg, ...style }}>
+        <div style={{
+            ...abs(x, y, w, h), border: border ? `${border}px solid ${color}` : "none", background: bg,
+            boxShadow: border ? LINE_GLOW : undefined, ...style,
+        }}>
             {children}
         </div>
     );
 }
 
-/** Solid "Channel marker" block (the red / cream accent bars). Keeps its exact size. */
-export function Marker({ x, y, w, h, color = C.red, style }: { x: number; y: number; w: number; h: number; color?: string; style?: CSSProperties }) {
-    return <div style={{ ...absFixed(x, y, w, h), background: color, ...style }} />;
+/** Class that makes a red channel marker pulse like a status light (approved; CSS in theme.ts). */
+export const PULSE = "at-pulse";
+
+/** Solid "Channel marker" block (the red / cream accent bars). Keeps its exact size. Red ones pulse. */
+export function Marker({ x, y, w, h, color = C.red, style, className }: {
+    x: number; y: number; w: number; h: number; color?: string; style?: CSSProperties; className?: string;
+}) {
+    return <div className={className ?? (color === C.red ? PULSE : undefined)} style={{ ...absFixed(x, y, w, h), background: color, ...style }} />;
 }
 
 /** Text placed at a Figma coordinate. */
@@ -134,10 +146,10 @@ export function ConsoleButton({
             title={title}
             disabled={disabled}
             onClick={onClick}
-            style={{ ...abs(x, y, w, h), border: `${border}px solid ${borderColor}`, background: bg, padding: 0 }}
+            style={{ ...abs(x, y, w, h), border: `${border}px solid ${borderColor}`, background: bg, padding: 0, boxShadow: LINE_GLOW }}
         >
             {marker && (
-                <span style={{
+                <span className={PULSE} style={{
                     position: "absolute", left: marker.x - border, top: (h - marker.h) / 2 - border,
                     width: marker.w, height: marker.h, background: C.red,
                 }} />
@@ -259,7 +271,7 @@ export function AppHeader({
                     position: "absolute", left: sx(statusCenter), top: statusY, transform: "translateX(-50%)",
                     display: "flex", alignItems: "flex-start", gap: statusTextX - statusMarkerX - 15, whiteSpace: "nowrap",
                 }}>
-                    <span style={{ width: 15, height: 39, background: C.red, flex: "none" }} />
+                    <span className={PULSE} style={{ width: 15, height: 39, background: C.red, flex: "none" }} />
                     <span style={text(statusSize, statusColor)}>{status}</span>
                 </div>
             </div>
@@ -291,8 +303,12 @@ export function SessionFooter() {
  * Fingerprint box: takes the same share of the bottom-right panel as in Figma
  * (box x 769 → 958). The fingerprint keeps its proportions, centred; the corner
  * marks keep their size and hug the box corners.
+ *
+ * `mode` (approved stamp animation): "shown" = the static fingerprint (Details
+ * pages); "empty" = only the box (Results, before GET DETAILS); "printing" =
+ * the fingerprint is placed pixel by pixel, then `onPrinted` fires.
  */
-export function FingerprintPanel() {
+export function FingerprintPanel({ mode = "shown", onPrinted }: { mode?: "shown" | "empty" | "printing"; onPrinted?: () => void }) {
     const corner = (src: string, side: "left" | "right", y: number, rotate: number) => (
         <img src={src} alt="" width={15} height={15}
              style={{
@@ -305,7 +321,8 @@ export function FingerprintPanel() {
         <>
             <Box x={769} y={795} w={189} h={160} color={C.cream} />
             <div style={{ ...abs(769, 809, 189, 134), opacity: 0.8 }}>
-                <img src={fingerprintImg} alt="" style={fitImage("contain")} />
+                {mode === "shown" && <img src={fingerprintImg} alt="" style={fitImage("contain")} />}
+                {mode === "printing" && <FingerprintPrint src={fingerprintImg} onDone={onPrinted} />}
             </div>
             {corner(fpCornerTr, "right", 804, 0)}
             {corner(fpCornerBr, "right", 932, 90)}
