@@ -27,8 +27,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { C } from "../theme.ts";
-import { abs, insetX, text } from "../layout.ts";
-import { Anchor, AppHeader, Box, ActionButton, Cursor, Grid, Label, LINE_GLOW, Marker, SECTION_BORDER, Screen, SessionFooter } from "../ui.tsx";
+import { abs, insetX, sectionLine, text } from "../layout.ts";
+import { Anchor, AppHeader, Box, ActionButton, Cursor, Grid, Label, Marker, Screen, SessionFooter } from "../ui.tsx";
 import { useTypedList } from "../hooks.ts";
 import { StaticNoise } from "../StaticNoise.tsx";
 import { LiveWaveform } from "../LiveWaveform.tsx";
@@ -65,6 +65,19 @@ const COLUMN_TEXT = [...GUIDANCE, ...TIPS];
 const GUIDE_X = 1059;
 /** Centre of the camera block in Figma (camera panel x 33 → 1027): it stays centred on this point. */
 const CAMERA_CENTER = (33 + 1027) / 2;
+/** Top of the CAM ON / MIC ON strip: directly under the camera panel (y 144 + 649). */
+const STRIP_Y = 144 + 649;
+/**
+ * START RECORDING and REVIEW RESPONSE (user request): about 12 % bigger than
+ * Figma's 232 × 59 / 243 × 59, and centred under the camera block so that the
+ * gap between them sits exactly in its middle (CAMERA_CENTER).
+ */
+const REC_GAP = 20;
+const REC_BUTTONS = {
+    w1: 260, w2: 272, h: 66, y: 872,
+    left: CAMERA_CENTER - REC_GAP / 2 - 260,
+    right: CAMERA_CENTER + REC_GAP / 2,
+};
 
 /**
  * Like Anchor (ui.tsx), but its children stretch half as much as the page:
@@ -162,7 +175,7 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
             <HalfStretch at={CAMERA_CENTER}>
             {/* ── Camera preview ─────────────────────────────────────────── */}
             <Box x={33} y={144} w={994} h={649} border={2} color={C.cream80} bg={C.bg} style={{ borderRadius: 2 }} />
-            <div style={{ ...abs(33, 144, 994, 24), background: C.bg, border: SECTION_BORDER, boxShadow: LINE_GLOW }}>
+            <div style={{ ...abs(33, 144, 994, 24), background: C.bg, ...sectionLine(33, 144, 994, 24) }}>
                 <span style={{ ...abs(10, 4), ...text(11, C.cream80) }}>CAM FEED · LEARNER · LIVE</span>
                 <Anchor at={994}><span style={{ ...abs(947, 4), ...text(11, C.white27) }}>▪▪▪</span></Anchor>
             </div>
@@ -202,8 +215,9 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
             {/* Device checks (user request): CAM ON / MIC ON centred vertically and bigger
                 (24 px, was 20); at the right a wider, LIVE sound wave of the microphone that
                 jumps with your voice, like the video page's VOLUME LEVELS wave */}
-            <Box x={33} y={811} w={994} h={65} border={2} bg={C.bg} />
-            <div style={{ ...abs(33, 811, 994, 65), display: "flex", alignItems: "center", gap: 10, padding: "0 18px", boxSizing: "border-box" }}>
+            {/* Glued to the bottom of the camera panel (y 144 + 649 = 793; was 811, user request) */}
+            <Box x={33} y={STRIP_Y} w={994} h={65} border={2} bg={C.bg} />
+            <div style={{ ...abs(33, STRIP_Y, 994, 65), display: "flex", alignItems: "center", gap: 10, padding: "0 18px", boxSizing: "border-box" }}>
                 <span style={text(16, C.red)}>◎</span>
                 <span style={text(24, C.cream80)}>CAM ON</span>
                 <span style={{ width: 1, height: 22, background: C.white20, margin: "0 6px", flex: "none" }} />
@@ -261,7 +275,7 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                 })}
             </div>
 
-            {/* Controls: exact size; recording buttons under the camera block's left edge, Submit centred under the column */}
+            {/* Controls: recording buttons centred under the camera block, Submit centred under the column */}
             <HalfStretch at={CAMERA_CENTER}>
             {/* ── Controls ───────────────────────────────────────────────── */}
             <button
@@ -269,14 +283,14 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                 disabled={submitted || reviewing}
                 onClick={recording ? stopRecording : startRecording}
                 style={{
-                    ...abs(31, 872, 232, 59), background: "rgba(13,13,15,0.8)", border: `3px solid ${C.cream80}`,
+                    ...abs(REC_BUTTONS.left, REC_BUTTONS.y, REC_BUTTONS.w1, REC_BUTTONS.h), background: "rgba(13,13,15,0.8)", border: `3px solid ${C.cream80}`,
                     display: "flex", gap: 10, alignItems: "center", justifyContent: "center", padding: "0 20px",
                 }}
             >
                 {recording
-                    ? <span style={{ ...text(16, C.sysRed) }}>■</span>
-                    : <img src={recPlay} alt="" width={18} height={18} />}
-                <span style={text(16, C.cream80)}>{recording ? "STOP RECORDING" : "START RECORDING"}</span>
+                    ? <span style={{ ...text(18, C.sysRed) }}>■</span>
+                    : <img src={recPlay} alt="" width={20} height={20} />}
+                <span style={text(18, C.cream80)}>{recording ? "STOP RECORDING" : "START RECORDING"}</span>
             </button>
 
             <button
@@ -284,11 +298,11 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
                 disabled={!hasRecording || recording || submitted}
                 onClick={() => setMode(reviewing ? "idle" : "reviewing")}
                 style={{
-                    ...abs(283, 873, 243, 59), background: C.bg, border: `3px solid ${C.cream80}`,
+                    ...abs(REC_BUTTONS.right, REC_BUTTONS.y, REC_BUTTONS.w2, REC_BUTTONS.h), background: C.bg, border: `3px solid ${C.cream80}`,
                     display: "flex", alignItems: "center", justifyContent: "center", padding: "0 20px",
                 }}
             >
-                <span style={text(16, C.cream80)}>{reviewing ? "STOP REVIEW" : "REVIEW RESPONSE"}</span>
+                <span style={text(18, C.cream80)}>{reviewing ? "STOP REVIEW" : "REVIEW RESPONSE"}</span>
             </button>
             </HalfStretch>
 

@@ -9,8 +9,8 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { C } from "./theme.ts";
-import { abs, sxOff, text } from "./layout.ts";
-import { LINE_GLOW, SECTION_BORDER, Screen } from "./ui.tsx";
+import { abs, sectionLine, sxOff, text } from "./layout.ts";
+import { Screen } from "./ui.tsx";
 import { SignalStatic } from "./StaticNoise.tsx";
 import cornerTl from "./assets/figma/corner-tl.svg";
 import cornerTr from "./assets/figma/corner-tr.svg";
@@ -46,8 +46,8 @@ export function LoadingFrame({ label, blocks = 0, blockX = BLOCK_X, children }: 
     return (
         <Screen>
             {/* Outer 3 px frame and inner console box */}
-            <div style={{ ...abs(0, 0, 1439, 1020), border: SECTION_BORDER, boxShadow: LINE_GLOW }} />
-            <div style={{ ...abs(74, 113, 1290, 852), border: SECTION_BORDER, boxShadow: LINE_GLOW }} />
+            <div style={{ ...abs(0, 0, 1440, 1024), ...sectionLine(0, 0, 1440, 1024) }} />
+            <div style={{ ...abs(74, 113, 1290, 852), ...sectionLine(74, 113, 1290, 852) }} />
 
             {/* Corner brackets — exact size, anchored to the inner box (x 74 → 1364) */}
             <img src={cornerTl} alt="" width={116} height={115}

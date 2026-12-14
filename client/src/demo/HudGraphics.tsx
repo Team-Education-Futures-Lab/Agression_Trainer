@@ -36,42 +36,48 @@ import type { RefObject } from "react";
 /** Draws one frame: `ctx` = pixelated graphics layer, `txt` = sharp text layer (both in page px). */
 type Draw = (ctx: CanvasRenderingContext2D, txt: CanvasRenderingContext2D, w: number, h: number, t: number) => void;
 
-/** Size of one graphics "pixel", in page pixels (pixelated look, user request). */
-const PIXEL = 2;
+/** Size of one graphics "pixel", in page pixels (chunkier pixels, user requests: 2, then 3). */
+const PIXEL = 3;
 /** The picture is copied in horizontal bands this many graphics pixels tall (for the distortion). */
 const BAND = 2;
 
 const FONT = "'Share Tech Mono', 'MS Gothic', monospace";
-const ORANGE = "232,108,58";      // terrain / label orange
+const ORANGE = "220,82,52";       // terrain / label orange, leaning blood-red (user request)
 const BLOOD = "226,68,22";        // blood-orange glyph callouts
 const CREAM = "238,238,204";
 
 /**
- * VHS-style distortion: a small wave running down every 2.4 s, and now and then
- * (every 1.2–3.5 s) one or two short horizontal tears. Offsets in graphics pixels.
+ * VHS-style distortion (made stronger, user request, so the pictures are less
+ * prominent): a wave runs down every 1.6 s, one to three horizontal tears every
+ * 0.6–1.8 s, and some bands jitter by one pixel every frame. Offsets in
+ * graphics pixels.
  */
 function makeDistortion() {
-    let nextTear = 1.5;
+    let nextTear = 0.8;
     let tearEnd = 0;
     let tears: { y0: number; y1: number; dx: number }[] = [];
     let wave = -100;
+    let jitter = new Map<number, number>();
     return {
         frame(t: number, rows: number) {
             if (t >= nextTear) {
-                tears = Array.from({ length: 1 + Math.floor(Math.random() * 2) }, () => {
+                tears = Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => {
                     const y0 = Math.random() * rows;
-                    return { y0, y1: y0 + 2 + Math.random() * 6, dx: (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(Math.random() * 3)) };
+                    return { y0, y1: y0 + 2 + Math.random() * 8, dx: (Math.random() < 0.5 ? -1 : 1) * (2 + Math.floor(Math.random() * 4)) };
                 });
-                tearEnd = t + 0.08 + Math.random() * 0.1;
-                nextTear = t + 1.2 + Math.random() * 2.3;
+                tearEnd = t + 0.1 + Math.random() * 0.15;
+                nextTear = t + 0.6 + Math.random() * 1.2;
             }
             if (t > tearEnd) tears = [];
-            wave = ((t / 2.4) % 1) * (rows + 30) - 15;
+            wave = ((t / 1.6) % 1) * (rows + 30) - 15;
+            jitter = new Map();
+            for (let y = 0; y < rows; y += BAND) if (Math.random() < 0.08) jitter.set(y, Math.random() < 0.5 ? -1 : 1);
         },
         offset(y: number): number {
             for (const tr of tears) if (y >= tr.y0 && y < tr.y1) return tr.dx;
             const d = y - wave;
-            return Math.abs(d) < 8 ? Math.round(1.5 * Math.sin(d * 0.8)) : 0;
+            if (Math.abs(d) < 10) return Math.round(3 * Math.sin(d * 0.6));
+            return jitter.get(y) ?? 0;
         },
     };
 }
@@ -134,8 +140,11 @@ function useHudCanvas(ref: RefObject<HTMLCanvasElement | null>, makeDraw: () => 
                 const top = Math.round(y * sy);
                 const height = Math.round((y + bh) * sy) - top;
                 const dx = Math.round(distortion.offset(y) * sx);
+                // Every third band dimmer: coarse scanlines through the picture.
+                ctx.globalAlpha = (y / BAND) % 3 === 2 ? 0.55 : 1;
                 ctx.drawImage(low, 0, y, low.width, bh, dx, top, Math.round(low.width * sx), height);
                 ctx.drawImage(sharp, 0, top, sharp.width, height, dx, top, sharp.width, height);
+                ctx.globalAlpha = 1;
             }
         };
         raf = requestAnimationFrame(loop);
@@ -145,8 +154,10 @@ function useHudCanvas(ref: RefObject<HTMLCanvasElement | null>, makeDraw: () => 
 
 const canvasStyle = {
     position: "absolute", inset: 0, width: "100%", height: "100%", display: "block",
-    // Faint red / cyan colour fringe, like a worn analog picture.
-    filter: "drop-shadow(1.5px 0 0 rgba(255,40,40,0.35)) drop-shadow(-1.5px 0 0 rgba(60,200,255,0.22))",
+    // Red / cyan colour fringe, like a worn analog picture; slightly faded so the
+    // HUD pictures draw less attention (user request).
+    filter: "drop-shadow(2px 0 0 rgba(255,40,40,0.4)) drop-shadow(-2px 0 0 rgba(60,200,255,0.25))",
+    opacity: 0.82,
 } as const;
 
 export function HudSphere() {
@@ -235,9 +246,9 @@ function buildMesh(): Mesh {
     }
     // Jitter every point a little along the surface: uneven triangles like the Figma picture.
     verts = verts.map(v => norm([v[0] + (rand() - 0.5) * 0.14, v[1] + (rand() - 0.5) * 0.14, v[2] + (rand() - 0.5) * 0.14]));
-    // Mostly red / orange; about 1 line in 12 is cream, like the Figma picture.
-    const palette = [`226,72,74`, `236,98,72`, `214,60,84`, `236,98,72`, `226,72,74`, `214,60,84`,
-        `226,72,74`, `236,98,72`, `214,60,84`, `236,98,72`, `226,72,74`, CREAM];
+    // Mostly orange (leaning less red, user request); about 1 line in 12 is cream.
+    const palette = [`232,104,60`, `240,126,70`, `222,86,58`, `240,126,70`, `232,104,60`, `222,86,58`,
+        `232,104,60`, `240,126,70`, `222,86,58`, `240,126,70`, `232,104,60`, CREAM];
     const seen = new Set<string>();
     const edges: Mesh["edges"] = [];
     for (const [a, b, c] of faces) {
@@ -287,7 +298,7 @@ function makeSphereDraw(): Draw {
                 if ((pass === 0) !== (depth < 0)) continue;
                 const alpha = depth < 0 ? 0.13 + 0.1 * (1 + depth) : 0.5 + 0.45 * depth;
                 ctx.strokeStyle = `rgba(${e.color},${alpha.toFixed(3)})`;
-                ctx.lineWidth = depth < 0 ? 1.1 : 2;
+                ctx.lineWidth = depth < 0 ? PIXEL * 0.55 : PIXEL;
                 ctx.beginPath();
                 ctx.moveTo(p.x, p.y);
                 ctx.lineTo(q.x, q.y);
@@ -299,13 +310,13 @@ function makeSphereDraw(): Draw {
         ctx.shadowColor = `rgba(${CREAM},0.7)`;
         ctx.shadowBlur = 6;
         ctx.strokeStyle = `rgba(${CREAM},0.9)`;
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = PIXEL * 1.2;
         ctx.beginPath();
         ctx.arc(cx, cy, R, 0, Math.PI * 2);
         ctx.stroke();
         ctx.shadowBlur = 0;
         ctx.strokeStyle = `rgba(${CREAM},0.45)`;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = PIXEL * 0.7;
         ctx.beginPath();
         ctx.arc(cx, cy, R * 0.985, 0, Math.PI * 2);
         ctx.stroke();
@@ -347,7 +358,7 @@ function makeSphereDraw(): Draw {
             const elbowX = c.side < 0 ? edgeX + textW + 8 : edgeX - textW - 8;
             ctx.strokeStyle = `rgba(${BLOOD},${(0.9 * alpha).toFixed(3)})`;
             txt.fillStyle = `rgba(${BLOOD},${alpha.toFixed(3)})`;
-            ctx.lineWidth = 2;
+            ctx.lineWidth = PIXEL;
             // Leader: point → elbow → under the label; it "grows" in the first 200 ms.
             const grow = Math.min(1, age / 220);
             ctx.beginPath();
@@ -456,7 +467,7 @@ function makeTerrainDraw(): Draw {
 
         // Thin pale grid lines in both directions…
         ctx.strokeStyle = `rgba(${CREAM},0.2)`;
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = PIXEL * 0.55;
         ctx.beginPath();
         for (const row of grid) row.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
         for (let i = 0; i < GX; i++) grid.forEach((row, j) => (j ? ctx.lineTo(row[i].x, row[i].y) : ctx.moveTo(row[i].x, row[i].y)));
@@ -478,7 +489,7 @@ function makeTerrainDraw(): Draw {
 
         ctx.strokeStyle = `rgba(${ORANGE},0.95)`;
         ctx.fillStyle = `rgba(${ORANGE},0.95)`;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = PIXEL;
 
         // Box ("P-04") standing on the surface, with a dotted bracket around it.
         const bx = -0.42;
@@ -735,7 +746,7 @@ function makeSignalDraw(): Draw {
         const trace = (samples: number[], mid: number, amp: number, main: string, shadow: string) => {
             for (const [color, dy] of [[shadow, 1.5], [main, 0]] as const) {
                 ctx.strokeStyle = color;
-                ctx.lineWidth = 2;
+                ctx.lineWidth = PIXEL;
                 ctx.beginPath();
                 samples.forEach((v, x) => (x ? ctx.lineTo(x, mid - v * amp + dy) : ctx.moveTo(x, mid - v * amp + dy)));
                 ctx.stroke();

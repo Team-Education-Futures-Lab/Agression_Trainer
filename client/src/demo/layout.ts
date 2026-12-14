@@ -74,3 +74,37 @@ export const text = (size: number, color: string = C.cream, extra: CSSProperties
     whiteSpace: "nowrap",
     ...extra,
 });
+
+// ─── Section lines (user requests) ────────────────────────────────────────────
+
+/**
+ * Every section / panel / window line on every page: ONE thickness and ONE
+ * colour (user requests). The thickness is the one of the line between the HUD
+ * terrain and sphere panels (two 2 px edges side by side = 4 px).
+ *
+ * To make EVERY line that thick, whether two panels share it or not, each
+ * line is drawn CENTRED on its edge: half inside the box (border) and half
+ * outside (outline). Two panels meeting or overlapping on an edge then still
+ * give one 4 px line. On the page's outer edges, where the outer half would be
+ * cut off, the whole line goes inside.
+ */
+export const SECTION_LINE = 4;
+export const SECTION_COLOR = C.cream80;
+/** Phosphor glow on borders and buttons, like the text's glow (user request): a halo inside and out. */
+export const LINE_GLOW = "0 0 6px rgba(238,238,204,0.4), inset 0 0 6px rgba(238,238,204,0.2)";
+
+/** The shared section line for a box at Figma (x, y, w, h); see SECTION_LINE. */
+export function sectionLine(x: number, y: number, w: number, h: number): CSSProperties {
+    const half = SECTION_LINE / 2;
+    const width = (onPageEdge: boolean) => (onPageEdge ? SECTION_LINE : half);
+    return {
+        borderStyle: "solid",
+        borderColor: SECTION_COLOR,
+        borderTopWidth: width(y <= 0),
+        borderLeftWidth: width(x <= 0),
+        borderRightWidth: width(x + w >= 1440),
+        borderBottomWidth: width(y + h >= 1024),
+        outline: `${half}px solid ${SECTION_COLOR}`,
+        boxShadow: LINE_GLOW,
+    };
+}

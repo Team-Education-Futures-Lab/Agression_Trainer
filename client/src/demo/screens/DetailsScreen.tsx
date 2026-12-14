@@ -17,9 +17,9 @@
 // =============================================================================
 
 import { C } from "../theme.ts";
-import { abs, insetX, text } from "../layout.ts";
+import { abs, insetX, LINE_GLOW, SECTION_COLOR, SECTION_LINE, sectionLine, text } from "../layout.ts";
 import {
-    Anchor, AppHeader, BackButton, Box, ActionButton, ConsoleButton, FingerprintPanel, Label, LINE_GLOW, Marker, SECTION_BORDER, Screen,
+    Anchor, AppHeader, BackButton, Box, ActionButton, ConsoleButton, FingerprintPanel, Label, Marker, Screen,
     SessionFooter, TypedParagraphs,
 } from "../ui.tsx";
 import { CRITERIA } from "../resultsData.ts";
@@ -81,7 +81,13 @@ export function DetailsScreen({ index, onSelect, onBack, showTryAgain, onTryAgai
 
                         <div style={{
                             ...abs(0, rowY, active ? 733 : 732, rowH),
-                            border: SECTION_BORDER, borderRight: active ? "none" : SECTION_BORDER, boxShadow: LINE_GLOW,
+                            // Shared section line; the selected row stays open on the right, so
+                            // there its outer half is drawn as shadows on three sides only.
+                            ...(active ? {
+                                borderStyle: "solid", borderColor: SECTION_COLOR, borderWidth: SECTION_LINE / 2, borderRight: "none",
+                                borderLeftWidth: SECTION_LINE,
+                                boxShadow: `0 -${SECTION_LINE / 2}px 0 0 ${SECTION_COLOR}, 0 ${SECTION_LINE / 2}px 0 0 ${SECTION_COLOR}, ${LINE_GLOW}`,
+                            } : sectionLine(0, rowY, 732, rowH)),
                         }} />
                         <Anchor at={0}>
                             <Label x={active ? 48 : 31} y={rowY + 30} size={40}>{`${c.score}/10`}</Label>

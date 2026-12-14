@@ -19,9 +19,9 @@
 
 import { useEffect, useState } from "react";
 import { C } from "../theme.ts";
-import { abs, insetX, sxOff, text } from "../layout.ts";
+import { abs, insetX, LINE_GLOW, SECTION_COLOR, SECTION_LINE, sxOff, text } from "../layout.ts";
 import {
-    Anchor, AppHeader, Box, ActionButton, FingerprintPanel, Grid, Label, LINE_GLOW, Marker, PULSE, Screen, SECTION_COLOR, SECTION_LINE,
+    Anchor, AppHeader, Box, ActionButton, FingerprintPanel, Grid, Label, Marker, PULSE, Screen,
     SessionFooter, TypedParagraphs,
 } from "../ui.tsx";
 import { CRITERIA, RESULT_BREAKDOWN } from "../resultsData.ts";

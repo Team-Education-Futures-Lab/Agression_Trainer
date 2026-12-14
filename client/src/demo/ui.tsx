@@ -7,7 +7,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { C, FONT } from "./theme.ts";
-import { abs, absFixed, fitImage, sx, sxOff, text } from "./layout.ts";
+import { abs, absFixed, fitImage, LINE_GLOW, sectionLine, sx, sxOff, text } from "./layout.ts";
 import { useTypewriter } from "./hooks.ts";
 import { FingerprintPrint } from "./FingerprintPrint.tsx";
 import logoAudioLines from "./assets/figma/logo-audio-lines.svg";
@@ -23,7 +23,7 @@ import fpCornerBr from "./assets/figma/fp-corner-br.svg";
 export function Screen({ children, outer = false }: { children: ReactNode; outer?: boolean }) {
     return (
         <div style={{ position: "absolute", inset: 0, background: C.bg, overflow: "hidden", fontFamily: FONT }}>
-            {outer && <div style={{ ...abs(0, 0, 1440, 1024), border: SECTION_BORDER, boxShadow: LINE_GLOW, pointerEvents: "none" }} />}
+            {outer && <div style={{ ...abs(0, 0, 1440, 1024), ...sectionLine(0, 0, 1440, 1024), pointerEvents: "none" }} />}
             {children}
         </div>
     );
@@ -65,27 +65,16 @@ interface BoxProps {
 }
 
 /**
- * Every section / panel / window border on every page: ONE width and ONE colour
- * (user request), so no section looks thinner or dimmer than its neighbours.
- */
-export const SECTION_LINE = 2;
-export const SECTION_COLOR = C.cream80;
-export const SECTION_BORDER = `${SECTION_LINE}px solid ${SECTION_COLOR}`;
-/** Phosphor glow on borders and buttons, like the text's glow (user request): a halo inside and out. */
-export const LINE_GLOW = "0 0 6px rgba(238,238,204,0.4), inset 0 0 6px rgba(238,238,204,0.2)";
-
-/**
- * Outlined rectangle. Any outlined Box is drawn with the shared section border
- * (SECTION_LINE, SECTION_COLOR) and glow; `border={0}` draws none, and `custom`
- * keeps the given `border` / `color`.
+ * Outlined rectangle. Any outlined Box is drawn with the shared section line
+ * (sectionLine) and glow; `border={0}` draws none, and `custom` keeps the given
+ * `border` / `color`.
  */
 export function Box({ x, y, w, h, border = 1, color = C.cream60, bg = "transparent", style, children, custom = false }: BoxProps) {
-    const line = custom ? `${border}px solid ${color}` : SECTION_BORDER;
+    const line: CSSProperties = !border ? { border: "none" }
+        : custom ? { border: `${border}px solid ${color}`, boxShadow: LINE_GLOW }
+        : sectionLine(x, y, w, h);
     return (
-        <div style={{
-            ...abs(x, y, w, h), border: border ? line : "none", background: bg,
-            boxShadow: border ? LINE_GLOW : undefined, ...style,
-        }}>
+        <div style={{ ...abs(x, y, w, h), ...line, background: bg, ...style }}>
             {children}
         </div>
     );
@@ -289,14 +278,14 @@ export function AppHeader({
                     <span style={text(statusSize, statusColor)}>{status}</span>
                 </div>
             </div>
-            <div style={{ ...abs(0, 0, 1440, 88), border: SECTION_BORDER, boxShadow: LINE_GLOW, pointerEvents: "none" }} />
+            <div style={{ ...abs(0, 0, 1440, 88), ...sectionLine(0, 0, 1440, 88), pointerEvents: "none" }} />
         </>
     );
 }
 
 export function SessionFooter() {
     return (
-        <div style={{ ...abs(0, 974, 1440, 50), background: C.bg, border: SECTION_BORDER, boxShadow: LINE_GLOW }}>
+        <div style={{ ...abs(0, 974, 1440, 50), background: C.bg, ...sectionLine(0, 974, 1440, 50) }}>
             <Anchor at={0}>
                 <Label x={79} y={15} size={16} color={C.white60}>▸ PRACTICE AT YOUR OWN PACE. YOU CANNOT PAUSE NOR LEAVE.</Label>
             </Anchor>
