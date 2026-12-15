@@ -21,8 +21,11 @@
 - Changes must not break the existing backend: keep the existing API calls, request/response shapes, endpoints and WebSocket usage the demo depends on.
 
 ## Design source of truth
-- Follow the Figma prototype: https://www.figma.com/proto/0Y8wq83SYLtC70VnKYxTMv/Aggression-Training-App?node-id=450-696&starting-point-node-id=451%3A1340&page-id=0%3A1
-- ANY change from the prototype's design or idea (layout, flow, copy, new behavior) needs the user's permission first. Ask before implementing it.
+- Figma prototype: https://www.figma.com/proto/0Y8wq83SYLtC70VnKYxTMv/Aggression-Training-App?node-id=450-696&starting-point-node-id=451%3A1340&page-id=0%3A1
+- **From 2026-12-15 (current phase onwards):** the user is the main source of truth for changes and fixes. The Figma prototype is only an optional guide (mainly for where elements sit and how pages are laid out); do not follow it 1-to-1.
+- The targeted aesthetic is a dystopian, Akira-style (Otomo) old-school console interface: absolute black field, a single blazing red accent on cream, controlled grit and tension, glitch that never hurts readability, angular frames and corner brackets, live data readouts, thin glowing lines, technical monospace type (with some katakana).
+- Claude may make its own design decisions as long as they keep this aesthetic, or have been approved by the user. Changes to the flow, the meaning of copy, or app behavior still need the user's permission first. When offering a design change, suggest options that fit the aesthetic.
+- Before 2026-12-15 the rule was: follow the Figma prototype, and ask permission for ANY change from it.
 
 ## Figma sizing rule (how to apply the prototype)
 Figma's exact pixel sizes are NOT a hard rule. The Figma frames are 1440×1024, but the pages must fit a Full HD (16:9) browser window, edge to edge, without scrolling. What must be kept from Figma:

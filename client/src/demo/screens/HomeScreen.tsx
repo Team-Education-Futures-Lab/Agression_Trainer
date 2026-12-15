@@ -5,14 +5,10 @@
 
 import { useState } from "react";
 import { C } from "../theme.ts";
-import { abs, LINE_GLOW, sectionLine, sxOff, text } from "../layout.ts";
+import { abs, LINE_GLOW, sectionLine, text } from "../layout.ts";
 import { useTypewriter } from "../hooks.ts";
 import { Anchor, AppHeader, Box, ConsoleButton, Cursor, Grid, Marker, Screen, SessionFooter } from "../ui.tsx";
 import homeFace from "../assets/figma/home-face.png";
-import popupWarning from "../assets/figma/popup-warning.png";
-import popupBarLeft from "../assets/figma/popup-bar-left.svg";
-import popupBarMiddle from "../assets/figma/popup-bar-middle.svg";
-import popupBarRight from "../assets/figma/popup-bar-right.svg";
 
 const INTRO_TEXT =
     "Practice responding to aggression with clarity and care. De-Escalate the Aggressive situation by following the following flow: \n\n" +
@@ -95,44 +91,144 @@ export function HomeScreen({ onAccept, initialPopupOpen = false }: HomeScreenPro
 
             <SessionFooter />
 
-            {/* The popup keeps its exact Figma size, centred on the page */}
+            {/* Camera access request (redesigned, Akira console look): the page behind is
+                darkened; the panel keeps its exact size, centred on the page */}
+            {popupOpen && <div aria-hidden style={{ ...abs(0, 0, 1440, 1024), background: "rgba(4,4,6,0.72)" }} />}
             {popupOpen && <Anchor at={720}><CameraPopup onCancel={() => setPopupOpen(false)} onAccept={onAccept} /></Anchor>}
         </Screen>
     );
 }
 
-// ─── Camera permission popup (Figma "Alert PopUp") ────────────────────────────
+// ─── Camera permission popup ──────────────────────────────────────────────────
+//
+// Redesigned in the app's Akira-style console look (user's request; the
+// message and the two choices are unchanged):
+//   • the page behind is darkened; targeting-bracket corners frame the panel;
+//   • a dark-red ACCESS REQUEST header strip with hazard hatching and a code;
+//   • left: a raster video camera in viewfinder brackets (blinking red ● REC,
+//     CAM-01 / MIC-01 on standby);
+//   • right: the question, typed out (as before), and short readouts (22 px);
+//   • "Yes." as the primary button, "Not yet." as the quieter one.
 
 const POPUP_TEXT = "The following sequence requires access to your camera to record your response.\nDo you accept?";
+const PW = 1073;
+const PH = 480;
+const PX = 720 - PW / 2;
+const PY = (1024 - PH) / 2;
+const HEADER_H = 56;
 
 function CameraPopup({ onCancel, onAccept }: { onCancel: () => void; onAccept: () => void }) {
-    const X = (1440 - 1073) / 2;
-    const Y = (1024 - 448) / 2;
     // The question types out when the popup opens (approved).
     const question = useTypewriter(POPUP_TEXT, 35);
+    const readouts: [string, string][] = [
+        ["DEVICES", "CAMERA · MICROPHONE"],
+        ["PURPOSE", "RECORD + ANALYSE YOUR RESPONSE"],
+        ["STATUS", "AWAITING AUTHORISATION"],
+    ];
+    const corner = (x: number, y: number, dx: number, dy: number) => (
+        <span key={`${x}${y}`} aria-hidden style={{
+            position: "absolute", left: dx > 0 ? x : x - 30, top: dy > 0 ? y : y - 30, width: 30, height: 30,
+            borderLeft: dx > 0 ? `3px solid ${C.cream}` : undefined, borderRight: dx < 0 ? `3px solid ${C.cream}` : undefined,
+            borderTop: dy > 0 ? `3px solid ${C.cream}` : undefined, borderBottom: dy < 0 ? `3px solid ${C.cream}` : undefined,
+            filter: "drop-shadow(0 0 5px rgba(238,238,204,0.5))",
+        }} />
+    );
     return (
-        <div role="dialog" aria-modal="true" style={{ ...abs(X, Y, 1073, 448), background: C.bg, ...sectionLine(X, Y, 1073, 448) }}>
-            {/* Children are positioned inside the 3 px border, so subtract it from the Figma offsets. */}
-            {/* Red bar: end pieces keep their shape, the middle stretches */}
-            <img src={popupBarLeft} alt="" width={44} height={35} style={{ position: "absolute", left: sxOff(74, 0), top: 26, width: 44, height: 34.833 }} />
-            <img src={popupBarMiddle} alt="" width={831} height={35}
-                 style={{ position: "absolute", left: sxOff(74, 44), top: 26, width: "calc(919px * var(--kx, 1) - 88px)", height: 35 }} />
-            <img src={popupBarRight} alt="" width={44} height={35} style={{ position: "absolute", left: sxOff(993, -44), top: 26, width: 44, height: 35 }} />
-            <img src={popupWarning} alt="" style={{ position: "absolute", left: "calc(50% - 65px)", top: 61, width: 130, height: 114, objectFit: "contain", opacity: 0.8 }} />
-            {/* Question at 28 px (Figma 32; slightly smaller, user request), in the
-                app's cream #EEEECC like the rest of the text (user request; Figma white). */}
-            <p style={{ ...abs(536.5 - 3 - 459.5, 183, 919, 107), ...text(28, C.cream), whiteSpace: "pre-wrap", textAlign: "center" }}>
-                {question}
-                {question.length < POPUP_TEXT.length && <Cursor w={12} h={26} />}
-            </p>
-            <ConsoleButton
-                x={210} y={318} w={259} h={66} label="Not yet." onClick={onCancel}
-                border={2} bg={C.bg} labelColor={C.cream} marker={{ x: 17, w: 15, h: 35 }}
-            />
-            <ConsoleButton
-                x={599} y={318} w={259} h={66} label="Yes." onClick={onAccept}
-                border={2} bg={C.bg} labelColor={C.cream} marker={{ x: 17, w: 15, h: 35 }}
-            />
+        <>
+            {/* Targeting brackets just outside the panel's corners */}
+            {corner(PX - 14, PY - 14, 1, 1)}{corner(PX + PW + 14, PY - 14, -1, 1)}
+            {corner(PX - 14, PY + PH + 14, 1, -1)}{corner(PX + PW + 14, PY + PH + 14, -1, -1)}
+
+            <div role="dialog" aria-modal="true" aria-label="Camera access request"
+                 style={{ position: "absolute", left: PX, top: PY, width: PW, height: PH, background: C.bg, ...sectionLine(PX, PY, PW, PH) }}>
+                {/* Header strip */}
+                <div style={{
+                    position: "absolute", left: 0, top: 0, right: 0, height: HEADER_H, background: C.red,
+                    backgroundImage: "repeating-linear-gradient(-45deg, rgba(0,0,0,0.28) 0 7px, transparent 7px 14px)",
+                    backgroundSize: "38% 100%", backgroundRepeat: "no-repeat", backgroundPosition: "right",
+                    display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 24px",
+                }}>
+                    <span style={text(28, C.cream)}>⚠ ACCESS REQUEST</span>
+                    <span style={text(16, C.cream80)}>CAM-01 // 権限要求</span>
+                </div>
+
+                {/* Left: camera viewfinder */}
+                <CameraViewfinder />
+
+                {/* Right: question + readouts */}
+                <p style={{ position: "absolute", left: 300, top: HEADER_H + 36, width: PW - 340, ...text(28, C.cream), whiteSpace: "pre-wrap", lineHeight: 1.35 }}>
+                    {question}
+                    {question.length < POPUP_TEXT.length && <Cursor w={12} h={26} />}
+                </p>
+                <div style={{ position: "absolute", left: 300, top: HEADER_H + 178, width: PW - 340, display: "flex", flexDirection: "column", gap: 10 }}>
+                    {readouts.map(([k, v]) => (
+                        <div key={k} style={{ display: "flex", alignItems: "baseline", gap: 12, ...text(22, C.cream60) }}>
+                            <span style={{ flex: "none" }}>{k}</span>
+                            <span style={{ flex: 1, borderBottom: "1px dotted rgba(238,238,204,0.35)", transform: "translateY(-5px)" }} />
+                            <span style={{ flex: "none", color: k === "STATUS" ? C.cream : undefined }}>{v}</span>
+                        </div>
+                    ))}
+                </div>
+
+                {/* Footer: code line + choices */}
+                <p style={{ position: "absolute", left: 28, bottom: 30, ...text(14, "rgba(238,238,204,0.4)") }}>
+                    AUTH 0x3F2A · 認証待ち<Cursor w={7} h={12} color="rgba(238,238,204,0.5)" />
+                </p>
+                <ConsoleButton
+                    x={PW - 40 - 230 - 24 - 230} y={PH - 66 - 28} w={230} h={66} label="Not yet." onClick={onCancel}
+                    border={2} borderColor="rgba(238,238,204,0.45)" bg={C.bg} labelColor={C.cream60} marker={{ x: 17, w: 15, h: 35 }}
+                />
+                <ConsoleButton
+                    x={PW - 40 - 230} y={PH - 66 - 28} w={230} h={66} label="Yes." onClick={onAccept}
+                    border={3} borderColor={C.cream} bg={C.bg} labelColor={C.cream} marker={{ x: 17, w: 15, h: 35 }}
+                />
+            </div>
+        </>
+    );
+}
+
+/**
+ * Camera for the popup (user request: a clear camera instead of the radar-like
+ * lens rings): a video-camera silhouette (body, lens hood, viewfinder) drawn
+ * as a cream raster with a red/cyan fringe, like the replay key's icon, inside
+ * viewfinder corner brackets, with a blinking ● REC and the device standby lines.
+ */
+function CameraViewfinder() {
+    const W = 220;
+    const H = 170;
+    const stroke = "rgba(238,238,204,0.85)";
+    const b = (x: number, y: number, dx: number, dy: number) => (
+        <path key={`${x}${y}`} d={`M ${x + dx * 22} ${y} L ${x} ${y} L ${x} ${y + dy * 22}`} fill="none" stroke={stroke} strokeWidth={2.5} />
+    );
+    // Body 112×66, a lens hood that widens to the right, a viewfinder on top; small gaps between the parts.
+    const camera = (dx: number) => `
+        M ${28 + dx} 60 h 112 v 66 h -112 Z
+        M ${146 + dx} 82 L ${192 + dx} 60 V 126 L ${146 + dx} 104 Z
+        M ${40 + dx} 46 h 42 v 10 h -42 Z`;
+    return (
+        <div style={{ position: "absolute", left: 40, top: HEADER_H + 40 }}>
+            <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ display: "block", overflow: "visible" }}>
+                <defs>
+                    {/* One stripe pattern per colour (a pattern takes its colour from where it is defined) */}
+                    {([["cyan", "rgba(60,200,255,0.4)"], ["red", "rgba(255,40,40,0.45)"], ["main", C.cream]] as const).map(([id, fill]) => (
+                        <pattern key={id} id={`at-cam-raster-${id}`} width={4} height={4} patternUnits="userSpaceOnUse">
+                            <rect width={4} height={3} fill={fill} />
+                        </pattern>
+                    ))}
+                </defs>
+                <g style={{ filter: "drop-shadow(0 0 5px rgba(238,238,204,0.35))" }}>
+                    {b(2, 2, 1, 1)}{b(W - 2, 2, -1, 1)}{b(2, H - 2, 1, -1)}{b(W - 2, H - 2, -1, -1)}
+                </g>
+                <path d={camera(-2)} fill="url(#at-cam-raster-cyan)" />
+                <path d={camera(2)} fill="url(#at-cam-raster-red)" />
+                <path d={camera(0)} fill="url(#at-cam-raster-main)" stroke={C.cream} strokeWidth={2}
+                      style={{ filter: "drop-shadow(0 0 5px rgba(238,238,204,0.55))" }} />
+                <g style={{ animation: "at-blink 1s step-end infinite" }}>
+                    <circle cx={22} cy={22} r={6} fill="#e31616" />
+                    <text x={34} y={27} fill="#e31616" style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 14 }}>REC</text>
+                </g>
+            </svg>
+            <p style={{ marginTop: 14, ...text(18, C.cream60), lineHeight: 1.5, whiteSpace: "pre" }}>{"CAM-01 · STANDBY\nMIC-01 · STANDBY"}</p>
         </div>
     );
 }

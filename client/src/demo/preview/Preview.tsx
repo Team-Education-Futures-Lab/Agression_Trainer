@@ -27,7 +27,7 @@ import {
     BootScreen, ResultsLoadingScreen, RewindLoadingScreen, RoundLoadingScreen, StatusScreen,
 } from "../screens/LoadingScreens.tsx";
 import { CRITERIA } from "../resultsData.ts";
-import { useProgress } from "../hooks.ts";
+import { useFillProgress, useProgress } from "../hooks.ts";
 import { abs, absFixed, text } from "../layout.ts";
 import { Anchor, Box, Grid, Screen } from "../ui.tsx";
 import { RewLoop, RewPixel, RewReels, RewScan, RewScrub } from "../variants/RewindIcons.tsx";
@@ -98,16 +98,18 @@ function RecordPreview({ n }: { n: number }) {
     );
 }
 
-/** Between-round loading: waits 2 s, then the next video or the results. */
+/** Between-round loading: the "backend" answers after 2 s; the bar then finishes, then the next video or the results. */
 function RoundPreview({ n }: { n: number }) {
+    const [ready, setReady] = useState(false);
     useEffect(() => {
-        const id = setTimeout(() => {
-            if (n >= FLOW_VIDEOS) go("results-loading");
-            else go("video", { n: n + 1, level: FLOW_LEVELS[n] });
-        }, 2000);
+        const id = setTimeout(() => setReady(true), 2000);
         return () => clearTimeout(id);
-    }, [n]);
-    return <RoundLoadingScreen />;
+    }, []);
+    const next = () => {
+        if (n >= FLOW_VIDEOS) go("results-loading");
+        else go("video", { n: n + 1, level: FLOW_LEVELS[n] });
+    };
+    return <RoundLoadingScreen ready={ready} onDone={next} />;
 }
 
 // ─── Preview app ──────────────────────────────────────────────────────────────
@@ -370,10 +372,11 @@ function RewButton({ x, y, children }: { x: number; y: number; children: ReactNo
     );
 }
 
-/** A loading-screen variant with its progress bar looping, as while waiting between rounds. */
+/** A loading-screen variant; L2 (the live one) runs its bar once to 100 % and stays there (100 % is the finish line). */
 function LoadingVariantDemo({ v }: { v: number }) {
     const blocks = useProgress(700, true);
-    if (v === 2) return <LoadingTerminal blocks={blocks} />;
+    const progress = useFillProgress(3000, true);
+    if (v === 2) return <LoadingTerminal progress={progress} />;
     if (v === 3) return <LoadingTargetLock blocks={blocks} />;
     return <LoadingDossier blocks={blocks} />;
 }

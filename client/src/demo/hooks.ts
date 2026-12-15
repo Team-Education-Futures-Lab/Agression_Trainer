@@ -83,6 +83,46 @@ export function useProgress(stepMs: number, loop: boolean, onDone?: () => void):
     return PROGRESS_STEPS[step];
 }
 
+/** While the bar may not finish yet, it slows down from this share of the bar on… */
+const CRAWL_FROM = 0.75;
+/** …the first slow block takes CRAWL_MS, every next one CRAWL_GROWTH× longer… */
+const CRAWL_MS = 120;
+const CRAWL_GROWTH = 1.25;
+/** …and it holds one block before 100 % until it may finish. At 100 % it waits this long before `onDone`. */
+const FINISH_HOLD_MS = 250;
+
+/**
+ * Loading progress that fills one block at a time (user request: block by
+ * block, not in ~20 % jumps): `steps` equal steps over `cycleMs`.
+ *
+ * 100 % is the finish line (user rule): the bar never restarts from 0. While
+ * `ready` is false (still waiting for the models, the next clip, the
+ * results…) it slows down over its last quarter and stops one block short of
+ * 100 %; once `ready` is true it runs on at full pace to 100 %, and `onDone`
+ * fires once, shortly after. Returns 0…1.
+ */
+export function useFillProgress(cycleMs: number, ready: boolean, onDone?: () => void, steps = 64): number {
+    const [step, setStep] = useState(0);
+    const doneRef = useRef(onDone);
+    const firedRef = useRef(false);
+    useEffect(() => { doneRef.current = onDone; }, [onDone]);
+
+    useEffect(() => {
+        if (step >= steps) {
+            if (firedRef.current) return;
+            const id = setTimeout(() => { firedRef.current = true; doneRef.current?.(); }, FINISH_HOLD_MS);
+            return () => clearTimeout(id);
+        }
+        if (!ready && step >= steps - 1) return; // hold just before the finish line
+        const crawlFrom = Math.floor(steps * CRAWL_FROM);
+        const delay = !ready && step >= crawlFrom ? CRAWL_MS * CRAWL_GROWTH ** (step - crawlFrom) : cycleMs / steps;
+        const id = setTimeout(() => setStep(s => Math.min(steps, s + 1)), delay);
+        return () => clearTimeout(id);
+    }, [step, cycleMs, ready, steps]);
+
+    return step / steps;
+}
+
 /** True once `condition` has held continuously for `ms`. */
 export function useStuckTimeout(condition: boolean, ms: number): boolean {
     const [stuck, setStuck] = useState(false);

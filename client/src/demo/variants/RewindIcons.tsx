@@ -8,6 +8,7 @@
 //   R2 RewReels   two tape reels turning backwards, red hubs, tape between
 //   R3 RewLoop    a segmented counter-clockwise loop arrow around a red core
 //   R4 RewScan    |◄◄ made of CRT raster stripes, with a red/cyan split
+//                 (LIVE on the video pages, in cream: tone="cream", user's pick)
 //   R5 RewScrub   a timeline ruler with a red playhead sliding back to |◄
 //
 // Single accent (red) on black with cream lines, as in the research document.
@@ -117,8 +118,13 @@ export function RewLoop() {
     );
 }
 
-/** R4 — |◄◄ built from horizontal raster stripes, with a faint red/cyan split (CRT scanlines). */
-export function RewScan() {
+/**
+ * R4 — |◄◄ built from horizontal raster stripes, with a faint red/cyan split
+ * (CRT scanlines). `tone` "cream" (the live button, user's pick) draws the main
+ * stripes in the app's cream #EEEECC with a cream glow; "red" in red.
+ */
+export function RewScan({ tone = "red" }: { tone?: "red" | "cream" }) {
+    const main = tone === "cream" ? "#eeeecc" : "#ff3a2a";
     const cy = H / 2;
     const shape = (dx: number) => {
         // Start bar + two triangles, 40 px tall.
@@ -132,15 +138,15 @@ export function RewScan() {
         <svg {...svgProps}>
             {/* One stripe pattern per colour: a pattern takes its colours from where it is defined */}
             <defs>
-                {([["cyan", "rgba(60,200,255,0.45)"], ["red", "rgba(255,40,40,0.5)"], ["main", "#ff3a2a"]] as const).map(([id, fill]) => (
-                    <pattern key={id} id={`at-raster-${id}`} width={4} height={4} patternUnits="userSpaceOnUse">
+                {([["cyan", "rgba(60,200,255,0.45)"], ["red", "rgba(255,40,40,0.5)"], ["main", main]] as const).map(([id, fill]) => (
+                    <pattern key={id} id={`at-raster-${id}-${tone}`} width={4} height={4} patternUnits="userSpaceOnUse">
                         <rect width={4} height={3} fill={fill} />
                     </pattern>
                 ))}
             </defs>
-            <path d={shape(-2)} fill="url(#at-raster-cyan)" />
-            <path d={shape(2)} fill="url(#at-raster-red)" />
-            <path d={shape(0)} fill="url(#at-raster-main)" className="at-rew-glyph" />
+            <path d={shape(-2)} fill={`url(#at-raster-cyan-${tone})`} />
+            <path d={shape(2)} fill={`url(#at-raster-red-${tone})`} />
+            <path d={shape(0)} fill={`url(#at-raster-main-${tone})`} className={tone === "cream" ? "at-rew-glyph-cream" : "at-rew-glyph"} />
         </svg>
     );
 }

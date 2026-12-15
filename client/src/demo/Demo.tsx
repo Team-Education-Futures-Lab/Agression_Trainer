@@ -5,7 +5,8 @@
 //   BootScreen            — "LOADING SYSTEM" (waits for capture.init → ready)
 //   HomeScreen            — intro + BEGIN SIMULATION → camera popup
 //     └ "Yes."            — capture.start() (camera prompt) → connect()
-//   RoundLoadingScreen    — connecting / evaluating between rounds (short loop)
+//   RoundLoadingScreen    — connecting / evaluating between rounds (its bar
+//                           finishes at 100 % before the next screen shows)
 //   VideoScreen           — state "active", step "watch"   (pixel-face video)
 //   RecordScreen          — state "active", step "record"  (Submit → clip_ended)
 //   ResultsLoadingScreen  — state "completed" until session_complete / feedback_unavailable
@@ -62,6 +63,10 @@ export function Demo() {
     const [resultsShown, setResultsShown] = useState(false);
     const [review, setReview] = useState<ReviewView>({ page: "results" });
     const [viewedDetails, setViewedDetails] = useState<boolean[]>([false, false, false, false]);
+    // A between-rounds loading bar is on screen and has not reached 100 % yet.
+    // It stays until it is full, even when the next video / the results are
+    // already there (user rule: 100 % is the finish line, the bar never restarts).
+    const [roundBar, setRoundBar] = useState(false);
 
     const autoSelected = useRef(false);
     const finalMessageRef = useRef<SessionComplete | null>(null);
@@ -132,6 +137,7 @@ export function Demo() {
         setResultsShown(false);
         setReview({ page: "results" });
         setViewedDetails([false, false, false, false]);
+        setRoundBar(false);
         autoSelected.current = false;
         setUiPhase("boot");
     };
@@ -167,6 +173,19 @@ export function Demo() {
         }
 
         const sessionFinished = state === "completed" || finalMessage !== null;
+
+        // Problems interrupt any loading screen at once.
+        const problem = sessionFinished ? null : renderProblem();
+        if (problem) return problem;
+
+        // A between-rounds bar that is still running finishes first: it runs on
+        // to 100 % as soon as the next video or the results are there.
+        const nextReady = sessionFinished || (state === "active" && currentClipData !== null);
+        const roundLoading = (
+            <RoundLoadingScreen ready={nextReady} onStart={() => setRoundBar(true)} onDone={() => setRoundBar(false)} />
+        );
+        if (roundBar) return roundLoading;
+
         if (sessionFinished) {
             const feedbackReady = finalMessage !== null || feedbackUnavailable;
             if (!resultsShown) {
@@ -186,6 +205,29 @@ export function Demo() {
             return <ResultsScreen onDetails={() => openDetails(0)} />;
         }
 
+        if (state === "active" && currentClipData !== null) {
+            if (step === "record") {
+                return <RecordScreen
+                    key={`record-${round}`}
+                    stream={liveStream}
+                    responseNumber={round + 1}
+                    onSubmit={() => sendClipEnded(currentClipData.clip_id)}
+                />;
+            }
+            return <VideoScreen
+                key={`video-${round}`}
+                clip={currentClipData}
+                videoNumber={round + 1}
+                onRecord={() => setClipStep({ round, step: "record" })}
+            />;
+        }
+
+        // connecting / selecting / paused (evaluating) / waiting for clip data
+        return roundLoading;
+    };
+
+    /** Queue position, server errors and timeouts (console-style status screens), or null. */
+    const renderProblem = () => {
         if (state === "error" || state === "dropped") {
             return <StatusScreen
                 title={state === "dropped" ? "CONNECTION LOST" : "CONNECTION FAILED"}
@@ -217,25 +259,7 @@ export function Demo() {
                                  buttonLabel="RETRY" onButton={handleRestart} />;
         }
 
-        if (state === "active" && currentClipData !== null) {
-            if (step === "record") {
-                return <RecordScreen
-                    key={`record-${round}`}
-                    stream={liveStream}
-                    responseNumber={round + 1}
-                    onSubmit={() => sendClipEnded(currentClipData.clip_id)}
-                />;
-            }
-            return <VideoScreen
-                key={`video-${round}`}
-                clip={currentClipData}
-                videoNumber={round + 1}
-                onRecord={() => setClipStep({ round, step: "record" })}
-            />;
-        }
-
-        // connecting / selecting / paused (evaluating) / waiting for clip data
-        return <RoundLoadingScreen />;
+        return null;
     };
 
     return (

@@ -115,6 +115,9 @@ export function injectGlobalStyles(): void {
         /* Replay (REW) key: the red pixel glyph glows brighter on hover. */
         .at-rew .at-rew-glyph { filter: drop-shadow(0 0 4px rgba(255,43,28,0.75)); transition: filter 120ms; }
         .at-rew:hover:not(:disabled) .at-rew-glyph { filter: drop-shadow(0 0 7px rgba(255,43,28,1)) brightness(1.35); }
+        /* Cream version (the live replay icon, R4 raster): cream phosphor glow. */
+        .at-rew .at-rew-glyph-cream { filter: drop-shadow(0 0 5px rgba(238,238,204,0.55)); transition: filter 120ms; }
+        .at-rew:hover:not(:disabled) .at-rew-glyph-cream { filter: drop-shadow(0 0 8px rgba(238,238,204,0.9)) brightness(1.15); }
         /* Replay icon variants (variants/RewindIcons.tsx): reels and loop turn backwards,
            faster on hover; the scrub playhead keeps sliding back to the start. */
         .at-reel { animation: at-spin 5s linear infinite reverse; }

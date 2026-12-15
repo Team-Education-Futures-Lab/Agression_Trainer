@@ -24,7 +24,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClipData } from "@ar-training/shared";
 import { C } from "../theme.ts";
-import { abs, COUNTER_GAP, insetX, text } from "../layout.ts";
+import { abs, COUNTER_GAP, insetX, LINE_GLOW, text } from "../layout.ts";
 import { useTypewriter } from "../hooks.ts";
 import { ActionButton, Anchor, AppHeader, Box, Cursor, Grid, Label, Marker, Screen, SessionFooter } from "../ui.tsx";
 import { getFaceMedia } from "../faceVideos.ts";
@@ -37,6 +37,7 @@ import { setGlitchLevel } from "../crtState.ts";
 import { HudSphere, HudTerrain } from "../HudGraphics.tsx";
 import { SignalStatic } from "../StaticNoise.tsx";
 import { RewindLoadingScreen } from "./LoadingScreens.tsx";
+import { RewScan } from "../variants/RewindIcons.tsx";
 
 interface VideoScreenProps {
     clip: ClipData;
@@ -97,14 +98,16 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
                     out over 250 ms (user requests). The only place this static is used. */}
                 <SignalStatic key={`signal-${playKey}`} strength={0.8} holdMs={150} fadeMs={250} res={360} />
             </Box>
-            {/* Replay: on the window's bottom-right corner, as a tape-deck REW key (user's choice) */}
+            {/* Replay: on the window's bottom-right corner; icon only (user's pick: R4 raster, cream) */}
             <Anchor at={L.window.x + L.window.w}>
                 <button
                     type="button" className="at-btn at-rew" aria-label="Replay video" title="Replay video"
                     onClick={() => setRewinding(true)}
-                    style={{ ...abs(L.rewind.x, L.rewind.y, 137, 83), background: C.bg, border: "1px solid rgba(238,238,204,0.35)", padding: 0 }}
+                    // Cream outline with the phosphor glow, like the app's other buttons (user request)
+                    style={{ ...abs(L.rewind.x, L.rewind.y, 137, 83), background: C.bg, border: `2px solid ${C.cream80}`, boxShadow: LINE_GLOW, padding: 0 }}
                 >
-                    <RewKey />
+                    {/* R4 raster |◄◄ in cream (user's pick of the icon variants) */}
+                    <RewScan tone="cream" />
                 </button>
             </Anchor>
 
@@ -365,38 +368,6 @@ function FaceMedia({ face, onEnded, onAnalyser }: {
             onError={() => { setFailed(true); endedRef.current(); }}
             style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", filter: FACE_MONITOR.filter }}
         />
-    );
-}
-
-// ─── Replay (REW) key ─────────────────────────────────────────────────────────
-
-/** The rewind glyph, two left-pointing triangles built from square "pixels" (7 rows × 8 columns). */
-const REW_PIXELS: [number, number][] = [];
-for (let row = 0; row < 7; row++) {
-    const d = Math.abs(row - 3);
-    for (const offset of [0, 4]) for (let col = d; col < 4; col++) REW_PIXELS.push([offset + col, row]);
-}
-
-/**
- * Replay key: only the rewind glyph (user request: no "REW" text or timecode),
- * in square red pixels with a glow that brightens on hover (theme.ts), centred
- * in the button. Alternative icon designs are in variants/RewindIcons.tsx
- * (dev preview: demo.html?preview=variants-rewind).
- */
-function RewKey() {
-    const W = 135;
-    const H = 81;
-    const px = 6;
-    const gx = (W - 8 * px) / 2;
-    const gy = (H - 7 * px) / 2;
-    return (
-        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ position: "absolute", inset: 0, display: "block" }}>
-            <g className="at-rew-glyph">
-                {REW_PIXELS.map(([c, r]) => (
-                    <rect key={`${c}-${r}`} x={gx + c * px} y={gy + r * px} width={px - 0.8} height={px - 0.8} fill="#e31616" />
-                ))}
-            </g>
-        </svg>
     );
 }
 
