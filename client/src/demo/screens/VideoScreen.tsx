@@ -37,7 +37,6 @@ import { setGlitchLevel } from "../crtState.ts";
 import { HudSphere, HudTerrain } from "../HudGraphics.tsx";
 import { SignalStatic } from "../StaticNoise.tsx";
 import { RewindLoadingScreen } from "./LoadingScreens.tsx";
-import rewindIcon from "../assets/figma/rewind-icon.png";
 
 interface VideoScreenProps {
     clip: ClipData;
@@ -91,22 +90,21 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
                 screens it becomes wider rather than square */}
             <Box {...L.window} border={4} color={C.cream60} style={{ overflow: "hidden", ...WINDOW_LINE }}>
                 <FaceMedia key={playKey} face={face} onEnded={() => setEnded(true)} onAnalyser={setAnalyser} />
+                {/* Fine scanlines over the picture: "old monitor" look (user's choice) */}
+                <div aria-hidden style={FACE_SCANLINES} />
                 {/* Signal-in static: the picture "tunes in" when the face starts (approved) */}
                 {/* Finer static (4 blocks for every block before) that holds 150 ms and fades
                     out over 250 ms (user requests). The only place this static is used. */}
                 <SignalStatic key={`signal-${playKey}`} strength={0.8} holdMs={150} fadeMs={250} res={360} />
             </Box>
-            {/* Replay: on the window's bottom-right corner */}
+            {/* Replay: on the window's bottom-right corner, as a tape-deck REW key (user's choice) */}
             <Anchor at={L.window.x + L.window.w}>
                 <button
-                    type="button" className="at-btn" aria-label="Replay video" title="Replay video"
+                    type="button" className="at-btn at-rew" aria-label="Replay video" title="Replay video"
                     onClick={() => setRewinding(true)}
-                    style={{ ...abs(L.rewind.x, L.rewind.y, 137, 83), background: C.bg, border: `2px solid ${C.cream80}`, padding: 0 }}
+                    style={{ ...abs(L.rewind.x, L.rewind.y, 137, 83), background: C.bg, border: "1px solid rgba(238,238,204,0.35)", padding: 0 }}
                 >
-                    <img src={rewindIcon} alt="" style={{
-                        position: "absolute", left: 24, top: 3, width: 74, height: 74,
-                        objectFit: "cover", opacity: 0.8, transform: "scaleX(-1)",
-                    }} />
+                    <RewKey key={playKey} running={!ended} />
                 </button>
             </Anchor>
 
@@ -158,6 +156,27 @@ const WINDOW_LINE: React.CSSProperties = {
 const LARGE_SPLIT = 864;
 /** Width of the CURRENT STATS section (Videos 2–4). */
 const STATS_W = 277;
+/**
+ * "Old monitor" look of the face (user's choice):
+ *   • pixelation: frames drawn 280 px wide (the GIFs are 640) and scaled up with
+ *     hard edges, so each pixel shows as a ~2 px block;
+ *   • a soft phosphor glow around the bright face, and a faint red / cyan fringe;
+ *   • fine scanlines over the window (FACE_SCANLINES).
+ */
+const FACE_PIXEL_WIDTH = 280;
+const FACE_MONITOR: React.CSSProperties = {
+    imageRendering: "pixelated",
+    filter: [
+        "drop-shadow(0 0 7px rgba(255,150,100,0.45))",
+        "drop-shadow(1.5px 0 0 rgba(255,40,40,0.35))",
+        "drop-shadow(-1.5px 0 0 rgba(60,200,255,0.25))",
+        "brightness(1.05)",
+    ].join(" "),
+};
+const FACE_SCANLINES: React.CSSProperties = {
+    position: "absolute", inset: 0, pointerEvents: "none",
+    background: "repeating-linear-gradient(to bottom, rgba(0,0,0,0.32) 0px, rgba(0,0,0,0.32) 1px, transparent 1px, transparent 3px)",
+};
 /** Face size inside the video window: slightly smaller than the window (approved). */
 const FACE_SCALE = 0.96;
 /**
@@ -320,11 +339,13 @@ function FaceMedia({ face, onEnded, onAnalyser }: {
                     playing={talking}
                     onStart={startVoice}
                     onError={() => { setFailed(true); finish(); }}
+                    pixelWidth={FACE_PIXEL_WIDTH}
                     style={{
                         width: "100%", height: "100%", objectFit: "contain", display: "block",
                         // 4% smaller than the window (approved): the whole face, including the
                         // top of the head and the chin, stays inside the frame with a small margin.
                         transform: `scale(${FACE_SCALE})`, transformOrigin: "50% 50%",
+                        ...FACE_MONITOR,
                     }}
                 />
                 {face.audio && (
@@ -342,8 +363,57 @@ function FaceMedia({ face, onEnded, onAnalyser }: {
             preload="auto"
             onEnded={() => endedRef.current()}
             onError={() => { setFailed(true); endedRef.current(); }}
-            style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+            style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", filter: FACE_MONITOR.filter }}
         />
+    );
+}
+
+// ─── Replay (REW) key ─────────────────────────────────────────────────────────
+
+/** The rewind glyph, two left-pointing triangles built from square "pixels" (7 rows × 8 columns). */
+const REW_PIXELS: [number, number][] = [];
+for (let row = 0; row < 7; row++) {
+    const d = Math.abs(row - 3);
+    for (const offset of [0, 4]) for (let col = d; col < 4; col++) REW_PIXELS.push([offset + col, row]);
+}
+const REW_PX = 4.6;
+
+/**
+ * Tape-deck REW key (user's choice): the rewind glyph in square red pixels with
+ * a glow (brighter on hover, theme.ts), corner brackets, the code "REW" and
+ * the clip's running timecode (minutes:seconds:frames), which counts while the
+ * face is talking and holds when it stops. Restarts with each replay.
+ */
+function RewKey({ running }: { running: boolean }) {
+    const [ms, setMs] = useState(0);
+    useEffect(() => {
+        if (!running) return;
+        const start = performance.now() - ms;
+        const id = setInterval(() => setMs(performance.now() - start), 40);
+        return () => clearInterval(id);
+        // Only (re)start when running changes; `ms` is the value to continue from.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [running]);
+    const s = Math.floor(ms / 1000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const code = `${pad(Math.floor(s / 60))}:${pad(s % 60)}:${pad(Math.floor((ms % 1000) / 40))}`;
+    const W = 135;
+    const H = 81;
+    const gx = (W - 8 * REW_PX) / 2;
+    const bracket = (x: number, y: number, dx: number, dy: number) => (
+        <path key={`${x}${y}`} d={`M ${x + dx * 11} ${y} L ${x} ${y} L ${x} ${y + dy * 11}`} fill="none" stroke="rgba(238,238,204,0.85)" strokeWidth={2} />
+    );
+    return (
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ position: "absolute", inset: 0, display: "block" }}>
+            {bracket(5, 5, 1, 1)}{bracket(W - 5, 5, -1, 1)}{bracket(5, H - 5, 1, -1)}{bracket(W - 5, H - 5, -1, -1)}
+            <g className="at-rew-glyph">
+                {REW_PIXELS.map(([c, r]) => (
+                    <rect key={`${c}-${r}`} x={gx + c * REW_PX} y={12 + r * REW_PX} width={REW_PX - 0.7} height={REW_PX - 0.7} fill="#e31616" />
+                ))}
+            </g>
+            <text x={12} y={H - 11} fill="#e31616" style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 13 }}>REW</text>
+            <text x={W - 12} y={H - 11} textAnchor="end" fill="rgba(238,238,204,0.8)" style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 13 }}>{code}</text>
+        </svg>
     );
 }
 

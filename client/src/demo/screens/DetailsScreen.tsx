@@ -19,7 +19,7 @@
 import { C } from "../theme.ts";
 import { abs, insetX, SECTION_COLOR, SECTION_LINE, sectionLine, sxOff, text } from "../layout.ts";
 import {
-    Anchor, AppHeader, BackButton, Box, ActionButton, ConsoleButton, FingerprintPanel, Label, Marker, Screen,
+    Anchor, AppHeader, BACK_TAB_W, BackButton, Box, ActionButton, ConsoleButton, FingerprintPanel, Label, Marker, Screen,
     SessionFooter, TypedParagraphs,
 } from "../ui.tsx";
 import { CRITERIA } from "../resultsData.ts";
@@ -67,10 +67,11 @@ export function DetailsScreen({ index, onSelect, onBack, showTryAgain, onTryAgai
             {/* Column headers */}
             <Box x={0} y={88} w={730} h={54} border={1} color={C.cream60} />
             <Box x={730} y={88} w={710} h={54} border={1} color={C.cream60} />
-            {/* Section titles stay centred in their bars; the tag stays at the bar's right end */}
-            <Anchor at={365}>
-                <Marker x={186} y={102} w={15} h={27} />
-                <Label x={215} y={101} size={24}>Individual Stats Breakdown:</Label>
+            {/* The left title starts right after the BACK tab (user's choice), with the usual
+                21 / 53 px marker / text offsets; the tag stays at the bar's right end */}
+            <Anchor at={0}>
+                <Marker x={BACK_TAB_W + 21} y={102} w={15} h={27} />
+                <Label x={BACK_TAB_W + 53} y={101} size={24}>Individual Stats Breakdown:</Label>
             </Anchor>
             <Anchor at={730}>
                 <Label x={588} y={108} size={16} color={C.sysRed}>[SAMPLE DATA]</Label>

@@ -18,7 +18,7 @@ import { C } from "../theme.ts";
 import { abs, text } from "../layout.ts";
 import { useProgress, useTypewriter } from "../hooks.ts";
 import { Anchor, ConsoleButton, Cursor } from "../ui.tsx";
-import { LoadingFrame } from "../LoadingFrame.tsx";
+import { CONTENT_DY, LoadingFrame } from "../LoadingFrame.tsx";
 
 /** Boot sequence step length: 5 steps ≈ 2.5 s. */
 const BOOT_STEP_MS = 500;
@@ -59,7 +59,7 @@ export function ResultsLoadingScreen({ ready, onDone }: { ready: boolean; onDone
     if (typed) return <ResultsProgress ready={ready} onDone={onDone} />;
 
     return (
-        <LoadingFrame>
+        <LoadingFrame radar={false}>
             <p style={{ ...abs(513, 433, 411, 212), ...text(36, C.white), whiteSpace: "pre-wrap", textAlign: "center" }}>
                 {shown}
                 <Cursor w={14} h={30} color={C.cream80} />
@@ -80,7 +80,7 @@ interface StatusScreenProps {
 export function StatusScreen({ title, lines, buttonLabel, onButton }: StatusScreenProps) {
     return (
         <LoadingFrame label={title}>
-            <div style={{ ...abs(170, 590, 1100, 120), display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+            <div style={{ ...abs(170, 590 + CONTENT_DY, 1100, 120), display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
                 {lines.map((l, i) => (
                     <p key={i} style={{ ...text(24, C.cream80), whiteSpace: "pre-wrap", textAlign: "center" }}>
                         {`> ${l}`}{i === lines.length - 1 && <Cursor w={10} h={20} />}
@@ -90,7 +90,7 @@ export function StatusScreen({ title, lines, buttonLabel, onButton }: StatusScre
             {buttonLabel && onButton && (
                 <Anchor at={721}>
                     <ConsoleButton
-                        x={721 - 129.5} y={730} w={259} h={66} label={buttonLabel} onClick={onButton}
+                        x={721 - 129.5} y={730 + CONTENT_DY} w={259} h={66} label={buttonLabel} onClick={onButton}
                         border={2} bg={C.bg} fontSize={32} labelColor={C.white} marker={{ x: 17, w: 15, h: 35 }}
                     />
                 </Anchor>

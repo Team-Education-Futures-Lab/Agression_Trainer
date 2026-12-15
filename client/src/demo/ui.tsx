@@ -7,7 +7,7 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { C, FONT } from "./theme.ts";
-import { abs, absFixed, fitImage, LINE_GLOW, sectionLine, sx, sxOff, text } from "./layout.ts";
+import { abs, absFixed, fitImage, LINE_GLOW, SECTION_LINE, sectionLine, sx, sxOff, text } from "./layout.ts";
 import { useTypewriter } from "./hooks.ts";
 import { FingerprintPrint } from "./FingerprintPrint.tsx";
 import logoAudioLines from "./assets/figma/logo-audio-lines.svg";
@@ -213,14 +213,32 @@ export function ActionButton({ label, w, h, marker, labelX, centerX, onClick, di
     );
 }
 
-/** "<BACK" button (Figma "Back Button"). Only used on the Details pages. */
-export function BackButton({ onClick }: { onClick: () => void }) {
+/** Width of the BACK tab (Details pages); the header title starts after it. */
+export const BACK_TAB_W = 165;
+
+/**
+ * "◄ BACK" tab (Details pages, user's choice): a full-height tab at the left end
+ * of the section header bar at `y` (height `h`), drawn on top of it with the
+ * shared section line, a pulsing red marker and 28 px text, so it clearly reads
+ * as a control. Header content after it starts at BACK_TAB_W.
+ */
+export function BackButton({ onClick, y = 88, h = 54 }: { onClick: () => void; y?: number; h?: number }) {
     return (
         <Anchor at={0}>
-            <ConsoleButton
-                x={0} y={88} w={146} h={52} label="<BACK" onClick={onClick}
-                border={2} bg={C.bg} marker={{ x: 11, w: 13, h: 21 }} labelX={35}
-            />
+            <button
+                type="button" className="at-btn" aria-label="Back to the results" title="Back to the results"
+                onClick={onClick}
+                style={{ ...absFixed(0, y, BACK_TAB_W, h), ...sectionLine(0, y, BACK_TAB_W, h), outlineOffset: 0, background: C.bg, padding: 0 }}
+            >
+                <span className={PULSE} style={{ position: "absolute", left: 21 - SECTION_LINE, top: (h - 30) / 2 - SECTION_LINE / 2, width: 15, height: 30, background: C.red }} />
+                <span style={{ position: "absolute", left: 53 - SECTION_LINE, top: 0, bottom: 0, display: "flex", alignItems: "center", gap: 9, ...text(28, C.cream) }}>
+                    {/* Arrow drawn here: the font has no ◄, and the browser's stand-in is tiny */}
+                    <svg width={13} height={18} viewBox="0 0 13 18" aria-hidden style={{ flex: "none" }}>
+                        <path d="M 13 0 L 0 9 L 13 18 Z" fill={C.cream} />
+                    </svg>
+                    BACK
+                </span>
+            </button>
         </Anchor>
     );
 }

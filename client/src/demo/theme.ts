@@ -109,6 +109,12 @@ export function injectGlobalStyles(): void {
         }
         @keyframes at-crt-line-off { 0% { opacity: 0; transform: scaleX(1); } 60% { opacity: 1; transform: scaleX(1); } 100% { opacity: 1; transform: scaleX(0); } }
         @keyframes at-crt-line-on  { 0% { opacity: 1; transform: scaleX(0); } 30% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1); } }
+        /* Loading screen radar (LoadingFrame.tsx): rotation and fading blips. */
+        @keyframes at-spin { to { transform: rotate(360deg); } }
+        @keyframes at-blip { 0% { opacity: 1; transform: scale(1.6); } 25% { transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
+        /* Replay (REW) key: the red pixel glyph glows brighter on hover. */
+        .at-rew .at-rew-glyph { filter: drop-shadow(0 0 4px rgba(255,43,28,0.75)); transition: filter 120ms; }
+        .at-rew:hover:not(:disabled) .at-rew-glyph { filter: drop-shadow(0 0 7px rgba(255,43,28,1)) brightness(1.35); }
         /* Results: a grade block "powers on" with a short bright flash. */
         @keyframes at-block-in {
             0%   { opacity: 0; filter: brightness(1); }

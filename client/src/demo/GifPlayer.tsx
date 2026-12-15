@@ -31,9 +31,15 @@ interface GifPlayerProps {
     /** Fires once the first frame is on screen. */
     onStart?: () => void;
     onError?: () => void;
+    /**
+     * Draw the frames at this width (px) instead of the GIF's own, so that with
+     * `image-rendering: pixelated` the picture shows bigger, hard-edged pixels
+     * (the face's "old monitor" look, user's choice). Default: the GIF's width.
+     */
+    pixelWidth?: number;
 }
 
-export function GifPlayer({ src, playing, style, onStart, onError }: GifPlayerProps) {
+export function GifPlayer({ src, playing, style, onStart, onError, pixelWidth }: GifPlayerProps) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const playingRef = useRef(playing);
     const startRef = useRef(onStart);
@@ -69,12 +75,15 @@ export function GifPlayer({ src, playing, style, onStart, onError }: GifPlayerPr
                     if (cancelled || !decoder || (started && !playingRef.current)) return;
                     const { image } = await decoder.decode({ frameIndex: index });
                     if (cancelled) { image.close(); return; }
-                    if (canvas.width !== image.displayWidth) canvas.width = image.displayWidth;
-                    if (canvas.height !== image.displayHeight) canvas.height = image.displayHeight;
+                    const scale = pixelWidth ? Math.min(1, pixelWidth / image.displayWidth) : 1;
+                    const w = Math.round(image.displayWidth * scale);
+                    const h = Math.round(image.displayHeight * scale);
+                    if (canvas.width !== w) canvas.width = w;
+                    if (canvas.height !== h) canvas.height = h;
                     // Clear first: the GIF has transparent areas, and drawing over the
                     // previous frame left the earlier (first) frame showing behind it.
-                    ctx.clearRect(0, 0, canvas.width, canvas.height);
-                    ctx.drawImage(image as unknown as CanvasImageSource, 0, 0);
+                    ctx.clearRect(0, 0, w, h);
+                    ctx.drawImage(image as unknown as CanvasImageSource, 0, 0, w, h);
                     const ms = (image.duration ?? 0) / 1000;
                     image.close();
                     if (!started) { started = true; startRef.current?.(); }
@@ -93,7 +102,7 @@ export function GifPlayer({ src, playing, style, onStart, onError }: GifPlayerPr
             clearTimeout(timer);
             decoder?.close();
         };
-    }, [src, fallback]);
+    }, [src, fallback, pixelWidth]);
 
     if (fallback) {
         return <img src={src} alt="" style={style} onLoad={() => startRef.current?.()} onError={() => errorRef.current?.()} />;
