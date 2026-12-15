@@ -27,6 +27,13 @@ import {
     BootScreen, ResultsLoadingScreen, RewindLoadingScreen, RoundLoadingScreen, StatusScreen,
 } from "../screens/LoadingScreens.tsx";
 import { CRITERIA } from "../resultsData.ts";
+import { useProgress } from "../hooks.ts";
+import { abs, absFixed, text } from "../layout.ts";
+import { Anchor, Box, Grid, Screen } from "../ui.tsx";
+import { RewLoop, RewPixel, RewReels, RewScan, RewScrub } from "../variants/RewindIcons.tsx";
+import { LoadingDossier } from "../variants/LoadingDossier.tsx";
+import { LoadingTerminal } from "../variants/LoadingTerminal.tsx";
+import { LoadingTargetLock } from "../variants/LoadingTargetLock.tsx";
 
 injectGlobalStyles();
 
@@ -175,6 +182,12 @@ export function Preview() {
             />;
             break;
         }
+        case "variants-rewind":
+            screen = <RewindGallery />;
+            break;
+        case "variants-loading":
+            screen = <LoadingVariantDemo key={num("v", 1)} v={num("v", 1)} />;
+            break;
         case "queue":
             screen = <StatusScreen title="IN QUEUE" lines={["QUEUE POSITION: 2", "ALL TRAINING SLOTS ARE IN USE. PLEASE STAND BY..."]}
                                    buttonLabel="CANCEL" onButton={() => go("home")} />;
@@ -241,6 +254,15 @@ const GROUPS: { title: string; entries: Entry[] }[] = [
         ],
     },
     {
+        title: "DESIGN VARIANTS (pick one of each)",
+        entries: [
+            { label: "Replay button icons R1–R5", page: "variants-rewind", note: "hover them" },
+            { label: "Loading L1 — Subject dossier", page: "variants-loading", params: { v: 1 } },
+            { label: "Loading L2 — Boot terminal", page: "variants-loading", params: { v: 2 } },
+            { label: "Loading L3 — Target lock", page: "variants-loading", params: { v: 3 } },
+        ],
+    },
+    {
         title: "STATUS SCREENS",
         entries: [
             { label: "In queue", page: "queue" },
@@ -287,4 +309,71 @@ function PreviewIndex({ unknown }: { unknown?: string }) {
             </div>
         </div>
     );
+}
+
+// ─── Design variants (dev preview only) ───────────────────────────────────────
+
+const REWIND_VARIANTS = [
+    { id: "R1", name: "PIXEL GLYPH", note: "the current one: ◄◄ in red pixels", Icon: RewPixel },
+    { id: "R2", name: "TAPE REELS", note: "reels turn backwards; faster on hover", Icon: RewReels },
+    { id: "R3", name: "LOOP RETICLE", note: "segmented loop arrow around a red core", Icon: RewLoop },
+    { id: "R4", name: "RASTER |◄◄", note: "CRT stripes with a red / cyan split", Icon: RewScan },
+    { id: "R5", name: "TIMELINE SCRUB", note: "red playhead sliding back to the start", Icon: RewScrub },
+];
+
+/** All replay-button variants, each in a mock corner of the video window, at 1:1 and at 2×. */
+function RewindGallery() {
+    return (
+        <Screen outer>
+            <Anchor at={720}>
+                <p style={{ ...absFixed(720 - 500, 40, 1000), ...text(32, C.cream), textAlign: "center" }}>REPLAY BUTTON — ICON VARIANTS</p>
+                <p style={{ ...absFixed(720 - 500, 86, 1000), ...text(18, C.cream60), textAlign: "center" }}>
+                    Same 137 × 83 button and outline as on the video page (top row 1:1, bottom row 1.8×). Hover a button to see its animation.
+                </p>
+                {REWIND_VARIANTS.map((v, i) => {
+                    const x = 720 - 2.5 * 270 + i * 270 + 20;
+                    return (
+                        <div key={v.id}>
+                            {/* 1:1, on a mock corner of the video window */}
+                            <div style={{ ...absFixed(x, 150, 230, 170), overflow: "hidden" }}>
+                                <Grid x={0} y={0} w={230} h={170} cellW={36.5} cellH={45} line={2} color={C.gridFaint} />
+                                <div style={{ position: "absolute", left: 0, top: 0, width: 190, height: 140, borderRight: `2px solid ${C.cream80}`, borderBottom: `2px solid ${C.cream80}` }} />
+                                <RewButton x={70} y={84}><v.Icon /></RewButton>
+                            </div>
+                            {/* 2× */}
+                            <div style={{ ...absFixed(x - 8, 360, 247, 150) }}>
+                                <div style={{ position: "absolute", left: 0, top: 0, transform: "scale(1.8)", transformOrigin: "0 0" }}>
+                                    <RewButton x={0} y={0}><v.Icon /></RewButton>
+                                </div>
+                            </div>
+                            <p style={{ ...absFixed(x - 22, 560, 274), ...text(26, C.cream), textAlign: "center" }}>{`${v.id} · ${v.name}`}</p>
+                            <p style={{ ...absFixed(x - 22, 600, 274), ...text(16, C.cream60), textAlign: "center", whiteSpace: "normal" }}>{v.note}</p>
+                        </div>
+                    );
+                })}
+            </Anchor>
+            <Box x={40} y={700} w={1360} h={2} border={0} bg="rgba(238,238,204,0.2)" />
+            <p style={{ ...abs(40, 730, 1360, 30), ...text(18, C.cream60), textAlign: "center" }}>
+                Esc → page index · demo.html?preview=variants-loading&amp;v=1 / 2 / 3 for the loading screens
+            </p>
+        </Screen>
+    );
+}
+
+/** The replay button shell exactly as on the video page (137 × 83, 1 px outline), holding an icon. */
+function RewButton({ x, y, children }: { x: number; y: number; children: ReactNode }) {
+    return (
+        <button type="button" className="at-btn at-rew" aria-label="Replay video"
+                style={{ position: "absolute", left: x, top: y, width: 137, height: 83, background: C.bg, border: "1px solid rgba(238,238,204,0.35)", padding: 0 }}>
+            {children}
+        </button>
+    );
+}
+
+/** A loading-screen variant with its progress bar looping, as while waiting between rounds. */
+function LoadingVariantDemo({ v }: { v: number }) {
+    const blocks = useProgress(700, true);
+    if (v === 2) return <LoadingTerminal blocks={blocks} />;
+    if (v === 3) return <LoadingTargetLock blocks={blocks} />;
+    return <LoadingDossier blocks={blocks} />;
 }

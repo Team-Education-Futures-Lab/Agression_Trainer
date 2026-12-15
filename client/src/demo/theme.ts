@@ -115,6 +115,18 @@ export function injectGlobalStyles(): void {
         /* Replay (REW) key: the red pixel glyph glows brighter on hover. */
         .at-rew .at-rew-glyph { filter: drop-shadow(0 0 4px rgba(255,43,28,0.75)); transition: filter 120ms; }
         .at-rew:hover:not(:disabled) .at-rew-glyph { filter: drop-shadow(0 0 7px rgba(255,43,28,1)) brightness(1.35); }
+        /* Replay icon variants (variants/RewindIcons.tsx): reels and loop turn backwards,
+           faster on hover; the scrub playhead keeps sliding back to the start. */
+        .at-reel { animation: at-spin 5s linear infinite reverse; }
+        .at-rew:hover .at-reel { animation-duration: 0.9s; }
+        .at-loop { animation: at-spin 9s linear infinite reverse; }
+        .at-rew:hover .at-loop { animation-duration: 1.6s; }
+        .at-scrub { animation: at-scrub 2.6s cubic-bezier(.6,0,.4,1) infinite; }
+        .at-rew:hover .at-scrub { animation-duration: 1.1s; }
+        @keyframes at-scrub { 0% { transform: translateX(112px); } 75%, 100% { transform: translateX(21px); } }
+        /* Loading variants (variants/): portrait scan line, pulsing lock core. */
+        @keyframes at-scan { from { top: 0%; } to { top: 100%; } }
+        @keyframes at-lockpulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
         /* Results: a grade block "powers on" with a short bright flash. */
         @keyframes at-block-in {
             0%   { opacity: 0; filter: brightness(1); }

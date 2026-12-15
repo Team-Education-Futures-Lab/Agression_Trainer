@@ -104,7 +104,7 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
                     onClick={() => setRewinding(true)}
                     style={{ ...abs(L.rewind.x, L.rewind.y, 137, 83), background: C.bg, border: "1px solid rgba(238,238,204,0.35)", padding: 0 }}
                 >
-                    <RewKey key={playKey} running={!ended} />
+                    <RewKey />
                 </button>
             </Anchor>
 
@@ -376,43 +376,26 @@ for (let row = 0; row < 7; row++) {
     const d = Math.abs(row - 3);
     for (const offset of [0, 4]) for (let col = d; col < 4; col++) REW_PIXELS.push([offset + col, row]);
 }
-const REW_PX = 4.6;
 
 /**
- * Tape-deck REW key (user's choice): the rewind glyph in square red pixels with
- * a glow (brighter on hover, theme.ts), corner brackets, the code "REW" and
- * the clip's running timecode (minutes:seconds:frames), which counts while the
- * face is talking and holds when it stops. Restarts with each replay.
+ * Replay key: only the rewind glyph (user request: no "REW" text or timecode),
+ * in square red pixels with a glow that brightens on hover (theme.ts), centred
+ * in the button. Alternative icon designs are in variants/RewindIcons.tsx
+ * (dev preview: demo.html?preview=variants-rewind).
  */
-function RewKey({ running }: { running: boolean }) {
-    const [ms, setMs] = useState(0);
-    useEffect(() => {
-        if (!running) return;
-        const start = performance.now() - ms;
-        const id = setInterval(() => setMs(performance.now() - start), 40);
-        return () => clearInterval(id);
-        // Only (re)start when running changes; `ms` is the value to continue from.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [running]);
-    const s = Math.floor(ms / 1000);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const code = `${pad(Math.floor(s / 60))}:${pad(s % 60)}:${pad(Math.floor((ms % 1000) / 40))}`;
+function RewKey() {
     const W = 135;
     const H = 81;
-    const gx = (W - 8 * REW_PX) / 2;
-    const bracket = (x: number, y: number, dx: number, dy: number) => (
-        <path key={`${x}${y}`} d={`M ${x + dx * 11} ${y} L ${x} ${y} L ${x} ${y + dy * 11}`} fill="none" stroke="rgba(238,238,204,0.85)" strokeWidth={2} />
-    );
+    const px = 6;
+    const gx = (W - 8 * px) / 2;
+    const gy = (H - 7 * px) / 2;
     return (
         <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ position: "absolute", inset: 0, display: "block" }}>
-            {bracket(5, 5, 1, 1)}{bracket(W - 5, 5, -1, 1)}{bracket(5, H - 5, 1, -1)}{bracket(W - 5, H - 5, -1, -1)}
             <g className="at-rew-glyph">
                 {REW_PIXELS.map(([c, r]) => (
-                    <rect key={`${c}-${r}`} x={gx + c * REW_PX} y={12 + r * REW_PX} width={REW_PX - 0.7} height={REW_PX - 0.7} fill="#e31616" />
+                    <rect key={`${c}-${r}`} x={gx + c * px} y={gy + r * px} width={px - 0.8} height={px - 0.8} fill="#e31616" />
                 ))}
             </g>
-            <text x={12} y={H - 11} fill="#e31616" style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 13 }}>REW</text>
-            <text x={W - 12} y={H - 11} textAnchor="end" fill="rgba(238,238,204,0.8)" style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 13 }}>{code}</text>
         </svg>
     );
 }

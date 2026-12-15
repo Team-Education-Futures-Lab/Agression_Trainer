@@ -1,5 +1,7 @@
 // =============================================================================
-// Loading-style screens built on LoadingFrame.
+// Loading-style screens, all built on the "SUBJECT DOSSIER" loading screen
+// (variants/LoadingDossier.tsx, the user's pick; the older LoadingFrame.tsx is
+// kept but no longer used).
 //
 //   BootScreen           — "LOADING SYSTEM" A1→A5 at app start, waits for the
 //                          face/hand models (capture.init) before finishing.
@@ -15,10 +17,10 @@
 
 import { useState } from "react";
 import { C } from "../theme.ts";
-import { abs, text } from "../layout.ts";
+import { text } from "../layout.ts";
 import { useProgress, useTypewriter } from "../hooks.ts";
-import { Anchor, ConsoleButton, Cursor } from "../ui.tsx";
-import { CONTENT_DY, LoadingFrame } from "../LoadingFrame.tsx";
+import { Cursor } from "../ui.tsx";
+import { LoadingDossier } from "../variants/LoadingDossier.tsx";
 
 /** Boot sequence step length: 5 steps ≈ 2.5 s. */
 const BOOT_STEP_MS = 500;
@@ -30,26 +32,26 @@ const RESULTS_STEP_MS = 450;
 export function BootScreen({ ready, onDone }: { ready: boolean; onDone: () => void }) {
     // Loops until the capture models are ready, then finishes the bar and continues.
     const blocks = useProgress(BOOT_STEP_MS, !ready, onDone);
-    return <LoadingFrame label="LOADING SYSTEM" blocks={blocks} />;
+    return <LoadingDossier label="LOADING SYSTEM" blocks={blocks} />;
 }
 
 export function RewindLoadingScreen({ onDone }: { onDone: () => void }) {
     const blocks = useProgress(SHORT_STEP_MS, false, onDone);
-    return <LoadingFrame label="LOADING SYSTEM" blocks={blocks} />;
+    return <LoadingDossier label="LOADING SYSTEM" blocks={blocks} state="RELOADING" />;
 }
 
 export function RoundLoadingScreen() {
     const blocks = useProgress(SHORT_STEP_MS, true);
-    return <LoadingFrame label="LOADING SYSTEM" blocks={blocks} />;
+    return <LoadingDossier label="LOADING SYSTEM" blocks={blocks} state="EVALUATING" />;
 }
 
 // ─── Results loading ──────────────────────────────────────────────────────────
 
-const COMPLETED_TEXT = "YOU HAVE SUCCESSFULLY COMPLETED THE TEST!\n\n\nPLEASE STAND BY...";
+const COMPLETED_TEXT = "YOU HAVE SUCCESSFULLY COMPLETED THE TEST!\nPLEASE STAND BY...";
 
 function ResultsProgress({ ready, onDone }: { ready: boolean; onDone: () => void }) {
     const blocks = useProgress(RESULTS_STEP_MS, !ready, onDone);
-    return <LoadingFrame label="LOADING YOUR RESULTS" blocks={blocks} />;
+    return <LoadingDossier label="LOADING YOUR RESULTS" blocks={blocks} state="ANALYSING" />;
 }
 
 export function ResultsLoadingScreen({ ready, onDone }: { ready: boolean; onDone: () => void }) {
@@ -58,13 +60,17 @@ export function ResultsLoadingScreen({ ready, onDone }: { ready: boolean; onDone
 
     if (typed) return <ResultsProgress ready={ready} onDone={onDone} />;
 
+    // The message is typed in the dossier's bottom panel.
     return (
-        <LoadingFrame radar={false}>
-            <p style={{ ...abs(513, 433, 411, 212), ...text(36, C.white), whiteSpace: "pre-wrap", textAlign: "center" }}>
-                {shown}
-                <Cursor w={14} h={30} color={C.cream80} />
-            </p>
-        </LoadingFrame>
+        <LoadingDossier
+            label="SESSION COMPLETE" state="ANALYSING"
+            message={
+                <p style={{ ...text(28, C.cream), whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+                    {shown}
+                    <Cursor w={12} h={24} color={C.cream80} />
+                </p>
+            }
+        />
     );
 }
 
@@ -77,24 +83,14 @@ interface StatusScreenProps {
     onButton?: () => void;
 }
 
+/** Queue / error messages in the dossier's bottom panel, with the RETRY / CANCEL button at its right. */
 export function StatusScreen({ title, lines, buttonLabel, onButton }: StatusScreenProps) {
+    const queued = title.includes("QUEUE");
     return (
-        <LoadingFrame label={title}>
-            <div style={{ ...abs(170, 590 + CONTENT_DY, 1100, 120), display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
-                {lines.map((l, i) => (
-                    <p key={i} style={{ ...text(24, C.cream80), whiteSpace: "pre-wrap", textAlign: "center" }}>
-                        {`> ${l}`}{i === lines.length - 1 && <Cursor w={10} h={20} />}
-                    </p>
-                ))}
-            </div>
-            {buttonLabel && onButton && (
-                <Anchor at={721}>
-                    <ConsoleButton
-                        x={721 - 129.5} y={730 + CONTENT_DY} w={259} h={66} label={buttonLabel} onClick={onButton}
-                        border={2} bg={C.bg} fontSize={32} labelColor={C.white} marker={{ x: 17, w: 15, h: 35 }}
-                    />
-                </Anchor>
-            )}
-        </LoadingFrame>
+        <LoadingDossier
+            label={title} lines={lines}
+            state={queued ? "STANDING BY" : "SIGNAL LOST"} alert={!queued}
+            action={buttonLabel && onButton ? { label: buttonLabel, onClick: onButton } : undefined}
+        />
     );
 }

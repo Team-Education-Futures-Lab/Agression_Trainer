@@ -232,9 +232,11 @@ export function BackButton({ onClick, y = 88, h = 54 }: { onClick: () => void; y
             >
                 <span className={PULSE} style={{ position: "absolute", left: 21 - SECTION_LINE, top: (h - 30) / 2 - SECTION_LINE / 2, width: 15, height: 30, background: C.red }} />
                 <span style={{ position: "absolute", left: 53 - SECTION_LINE, top: 0, bottom: 0, display: "flex", alignItems: "center", gap: 9, ...text(28, C.cream) }}>
-                    {/* Arrow drawn here: the font has no ◄, and the browser's stand-in is tiny */}
-                    <svg width={13} height={18} viewBox="0 0 13 18" aria-hidden style={{ flex: "none" }}>
-                        <path d="M 13 0 L 0 9 L 13 18 Z" fill={C.cream} />
+                    {/* Arrow drawn here (the font has no ◄, and the browser's stand-in is tiny), in
+                        the text's own cream with the same phosphor glow as the text (user request) */}
+                    <svg width={13} height={18} viewBox="0 0 13 18" aria-hidden
+                         style={{ flex: "none", filter: "drop-shadow(0 0 6px rgba(238,238,204,0.45))" }}>
+                        <path d="M 13 0 L 0 9 L 13 18 Z" fill="currentColor" />
                     </svg>
                     BACK
                 </span>
