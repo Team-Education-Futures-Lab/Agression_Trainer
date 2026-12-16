@@ -105,8 +105,8 @@ export function HomeScreen({ onAccept, initialPopupOpen = false }: HomeScreenPro
 // message and the two choices are unchanged):
 //   • the page behind is darkened; targeting-bracket corners frame the panel;
 //   • a dark-red ACCESS REQUEST header strip with hazard hatching and a code;
-//   • left: a raster video camera in viewfinder brackets (blinking red ● REC,
-//     CAM-01 / MIC-01 on standby);
+//   • left: the record window's camera icon (thinner lines) in viewfinder brackets (blinking
+//     red ● REC, CAM-01 / MIC-01 on standby);
 //   • right: the question, typed out (as before), and short readouts (22 px);
 //   • "Yes." as the primary button, "Not yet." as the quieter one.
 
@@ -176,7 +176,7 @@ function CameraPopup({ onCancel, onAccept }: { onCancel: () => void; onAccept: (
                 </p>
                 <ConsoleButton
                     x={PW - 40 - 230 - 24 - 230} y={PH - 66 - 28} w={230} h={66} label="Not yet." onClick={onCancel}
-                    border={2} borderColor="rgba(238,238,204,0.45)" bg={C.bg} labelColor={C.cream60} marker={{ x: 17, w: 15, h: 35 }}
+                    border={2} borderColor="rgba(238,238,204,0.65)" bg={C.bg} labelColor={C.cream60} marker={{ x: 17, w: 15, h: 35 }}
                 />
                 <ConsoleButton
                     x={PW - 40 - 230} y={PH - 66 - 28} w={230} h={66} label="Yes." onClick={onAccept}
@@ -187,11 +187,38 @@ function CameraPopup({ onCancel, onAccept }: { onCancel: () => void; onAccept: (
     );
 }
 
+/** Size of the camera icon in the popup (the record window shows the same icon at 124). */
+const CAM_ICON = 132;
+/** Line thickness of the popup's camera icon, in its 124-unit grid (rec-camera.svg draws 10.3; thinner on request). */
+const CAM_LINE = 7;
+
 /**
- * Camera for the popup (user request: a clear camera instead of the radar-like
- * lens rings): a video-camera silhouette (body, lens hood, viewfinder) drawn
- * as a cream raster with a red/cyan fringe, like the replay key's icon, inside
- * viewfinder corner brackets, with a blinking ● REC and the device standby lines.
+ * The record window's camera icon (rec-camera.svg) redrawn as lines, so its
+ * line thickness can be set (the file is a filled outline). Same shape, on the
+ * same 124-unit grid: body with rounded corners and the raised top, and the
+ * lens ring.
+ */
+function CameraIcon({ size }: { size: number }) {
+    const r = 5; // body corner radius (centre line)
+    const body = `M 20.67 ${36.17 + r} A ${r} ${r} 0 0 1 ${20.67 + r} 36.17 H 33.58 L 43.92 25.83 H 80.08 L 90.42 36.17 H ${103.33 - r}
+        A ${r} ${r} 0 0 1 103.33 ${36.17 + r} V ${98.17 - r} A ${r} ${r} 0 0 1 ${103.33 - r} 98.17 H ${20.67 + r}
+        A ${r} ${r} 0 0 1 20.67 ${98.17 - r} Z`;
+    return (
+        <svg width={size} height={size} viewBox="0 0 124 124" aria-hidden style={{ display: "block", overflow: "visible" }}>
+            <g fill="none" stroke="rgba(238,238,204,0.85)" strokeWidth={CAM_LINE} strokeLinejoin="round">
+                <path d={body} />
+                <circle cx={62} cy={62} r={15.5} />
+            </g>
+        </svg>
+    );
+}
+
+/**
+ * Camera for the popup (user request: a simple icon, like the one the camera
+ * recording window shows when there is no picture). It is that same icon, with
+ * thinner lines (CameraIcon), kept simple: cream with a phosphor glow and a
+ * faint red/cyan edge like the other glowing elements, inside viewfinder
+ * corner brackets with a blinking ● REC, and the device standby lines under it.
  */
 function CameraViewfinder() {
     const W = 220;
@@ -200,34 +227,25 @@ function CameraViewfinder() {
     const b = (x: number, y: number, dx: number, dy: number) => (
         <path key={`${x}${y}`} d={`M ${x + dx * 22} ${y} L ${x} ${y} L ${x} ${y + dy * 22}`} fill="none" stroke={stroke} strokeWidth={2.5} />
     );
-    // Body 112×66, a lens hood that widens to the right, a viewfinder on top; small gaps between the parts.
-    const camera = (dx: number) => `
-        M ${28 + dx} 60 h 112 v 66 h -112 Z
-        M ${146 + dx} 82 L ${192 + dx} 60 V 126 L ${146 + dx} 104 Z
-        M ${40 + dx} 46 h 42 v 10 h -42 Z`;
     return (
         <div style={{ position: "absolute", left: 40, top: HEADER_H + 40 }}>
-            <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ display: "block", overflow: "visible" }}>
-                <defs>
-                    {/* One stripe pattern per colour (a pattern takes its colour from where it is defined) */}
-                    {([["cyan", "rgba(60,200,255,0.4)"], ["red", "rgba(255,40,40,0.45)"], ["main", C.cream]] as const).map(([id, fill]) => (
-                        <pattern key={id} id={`at-cam-raster-${id}`} width={4} height={4} patternUnits="userSpaceOnUse">
-                            <rect width={4} height={3} fill={fill} />
-                        </pattern>
-                    ))}
-                </defs>
-                <g style={{ filter: "drop-shadow(0 0 5px rgba(238,238,204,0.35))" }}>
-                    {b(2, 2, 1, 1)}{b(W - 2, 2, -1, 1)}{b(2, H - 2, 1, -1)}{b(W - 2, H - 2, -1, -1)}
-                </g>
-                <path d={camera(-2)} fill="url(#at-cam-raster-cyan)" />
-                <path d={camera(2)} fill="url(#at-cam-raster-red)" />
-                <path d={camera(0)} fill="url(#at-cam-raster-main)" stroke={C.cream} strokeWidth={2}
-                      style={{ filter: "drop-shadow(0 0 5px rgba(238,238,204,0.55))" }} />
-                <g style={{ animation: "at-blink 1s step-end infinite" }}>
-                    <circle cx={22} cy={22} r={6} fill="#e31616" />
-                    <text x={34} y={27} fill="#e31616" style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 14 }}>REC</text>
-                </g>
-            </svg>
+            <div style={{ position: "relative", width: W, height: H }}>
+                <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ display: "block", overflow: "visible" }}>
+                    <g style={{ filter: "drop-shadow(0 0 5px rgba(238,238,204,0.35))" }}>
+                        {b(2, 2, 1, 1)}{b(W - 2, 2, -1, 1)}{b(2, H - 2, 1, -1)}{b(W - 2, H - 2, -1, -1)}
+                    </g>
+                    <g style={{ animation: "at-blink 1s step-end infinite" }}>
+                        <circle cx={22} cy={22} r={6} fill="#e31616" />
+                        <text x={34} y={27} fill="#e31616" style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 14 }}>REC</text>
+                    </g>
+                </svg>
+                <div style={{
+                    position: "absolute", left: W / 2 - CAM_ICON / 2, top: H / 2 + 3 - CAM_ICON / 2,
+                    filter: "drop-shadow(-1.5px 0 0 rgba(60,200,255,0.35)) drop-shadow(1.5px 0 0 rgba(255,40,40,0.35)) drop-shadow(0 0 6px rgba(238,238,204,0.5))",
+                }}>
+                    <CameraIcon size={CAM_ICON} />
+                </div>
+            </div>
             <p style={{ marginTop: 14, ...text(18, C.cream60), lineHeight: 1.5, whiteSpace: "pre" }}>{"CAM-01 · STANDBY\nMIC-01 · STANDBY"}</p>
         </div>
     );

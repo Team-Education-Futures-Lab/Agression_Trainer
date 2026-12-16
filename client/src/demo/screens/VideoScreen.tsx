@@ -124,9 +124,12 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
                 ? <RequirementsPanel analyser={analyser} intensity={waveIntensity} />
                 : <HudPanels analyser={analyser} intensity={waveIntensity} />}
 
-            {/* Own Figma size; same centre point as the main button on every other page */}
+            {/* Own Figma size, at the shared button height. Video 1: centred across the
+                Requirements / VOLUME LEVELS column (user request); Videos 2–4: the shared
+                centre point of the main button on the other pages */}
             <ActionButton
                 label="RECORD ANSWER >" w={354} h={87} marker={{ x: 25, w: 15, h: 35 }} labelX={64}
+                centerX={large ? (LARGE_SPLIT + 1440) / 2 : undefined}
                 disabled={!ended} onClick={onRecord}
                 title={ended ? undefined : "Watch the video first"}
             />
