@@ -1,171 +1,100 @@
 // =============================================================================
-// Demo — Scenario flow
+// Demo — Aggression Trainer flow (Figma prototype "Ver 2").
 //
 // Screen order:
-//   LandingScreen    — idle / error
-//   QueueScreen      — queued
-//   ScenarioScreen   — connecting / selecting
-//   PlayerScreen     — active
-//   EvaluatingScreen — paused
-//   DebriefScreen    — completed
+//   BootScreen            — "LOADING SYSTEM" (waits for capture.init → ready)
+//   IntroScreen           — employee intake: typed Company briefing, ID card,
+//                           camera ACCESS REQUEST (replaces the Home page; kept)
+//     └ "Yes."            — thumbprint sealed → capture.start() (camera prompt) → connect()
+//   RoundLoadingScreen    — connecting / evaluating between rounds (its bar
+//                           finishes at 100 % before the next screen shows)
+//   VideoScreen           — state "active", step "watch"   (pixel-face video)
+//   RecordScreen          — state "active", step "record"  (Submit → clip_ended)
+//   ResultsLoadingScreen  — state "completed" until session_complete / feedback_unavailable
+//   ResultsScreen / DetailsScreen — results review; TRY AGAIN restarts everything
+//   StatusScreen          — queue position and errors
 //
-// Timeouts:
-//   Only applied to pure network round-trips (scenarios list, clip data) where
-//   a 60-second silence genuinely means something is broken. NOT applied to AI
-//   processing operations (evaluation, feedback generation) which have variable
-//   latency and will complete when they complete.
+// Backend contract (unchanged): connect() → scenarios_list → the FIRST scenario
+// is selected automatically (no scenario-select page) → for every clip the
+// client sends clip_ended when the user submits → clip_selected / next clip →
+// … → completed → feedback_token* → session_complete.
 //
-// Capture lifecycle:
-//   capture.start() is called when the student selects a scenario, not on
-//   connect. capture.stop() is called on idle and completed.
+// Capture: the hidden <video> bound by capture.start() stays mounted for the
+// whole session so the frame loop never loses its source. The Record page
+// shows its own preview of the same MediaStream.
 //
-// Webcam stream binding:
-//   capture.start() binds the stream to the hidden video element. When
-//   PlayerScreen mounts it re-binds the stream to its own video element via
-//   the stream prop + useLayoutEffect inside PlayerScreen. This is necessary
-//   because the shared videoRef DOM element changes between the hidden element
-//   (all other screens) and the visible element inside PlayerScreen.
+// Timeouts: only on pure network round-trips (scenario list, clip data). AI
+// evaluation and feedback are never timed out client-side.
 // =============================================================================
 
 import { useEffect, useRef, useState } from "react";
-import type { SessionComplete, ServerMessage, ScenarioSummary } from "@ar-training/shared";
-import { useCapture }       from "../hooks/useCapture.ts";
-import { useSession }       from "../hooks/useSession.ts";
-import { LandingScreen }    from "./screens/LandingScreen.tsx";
-import { QueueScreen }      from "./screens/QueueScreen.tsx";
-import { ScenarioScreen }   from "./screens/ScenarioScreen.tsx";
-import { PlayerScreen }     from "./screens/PlayerScreen.tsx";
-import { EvaluatingScreen } from "./screens/EvaluatingScreen.tsx";
-import { DebriefScreen }    from "./screens/DebriefScreen.tsx";
+import type { ServerMessage, SessionComplete } from "@ar-training/shared";
+import { useCapture } from "../hooks/useCapture.ts";
+import { useSession } from "../hooks/useSession.ts";
+import { Stage } from "./Stage.tsx";
+import { useStuckTimeout } from "./hooks.ts";
+import { IntroScreen } from "./screens/IntroScreen.tsx";
+import { VideoScreen } from "./screens/VideoScreen.tsx";
+import { RecordScreen } from "./screens/RecordScreen.tsx";
+import { ResultsScreen } from "./screens/ResultsScreen.tsx";
+import { DetailsScreen } from "./screens/DetailsScreen.tsx";
+import {
+    BootScreen, ResultsLoadingScreen, RoundLoadingScreen, StatusScreen,
+} from "./screens/LoadingScreens.tsx";
 
-const styleEl = document.createElement("style");
-styleEl.textContent = `
-    @keyframes spin   { to { transform: rotate(360deg); } }
-    @keyframes bounce { to { transform: scaleY(2.2); } }
-    @keyframes blink  { 50% { opacity: 0; } }
-`;
-document.head.appendChild(styleEl);
-
-/**
- * Timeout for pure network round-trips only (scenarios list, clip data).
- * Not applied to AI operations (evaluation, feedback) which have variable
- * latency and will complete when they complete.
- */
+/** Timeout for pure network round-trips only (scenarios list, clip data). */
 const NETWORK_TIMEOUT_MS = 60_000;
+/** How long the boot screen waits for the face/hand models before reporting an error. */
+const CAPTURE_INIT_TIMEOUT_MS = 60_000;
 
-/** Duration of the student response window after the clip video ends. */
-const RESPONSE_DURATION_SECONDS = 30;
-
-// ─── useStuckTimeout ─────────────────────────────────────────────────────────
-
-function useStuckTimeout(condition: boolean, ms = NETWORK_TIMEOUT_MS): boolean {
-    const [stuck, setStuck] = useState(false);
-    useEffect(() => {
-        if (!condition) { setStuck(false); return; }
-        const id = setTimeout(() => setStuck(true), ms);
-        return () => clearTimeout(id);
-    }, [condition, ms]);
-    return stuck;
-}
-
-// ─── TimeoutScreen ────────────────────────────────────────────────────────────
-
-function TimeoutScreen({ message, onDisconnect }: { message: string; onDisconnect: () => void }) {
-    return (
-        <div style={ts.root}>
-            <div style={ts.card}>
-                <p style={ts.icon}>⚠</p>
-                <h2 style={ts.title}>Er ging iets mis</h2>
-                <p style={ts.body}>{message}</p>
-                <button style={ts.btn} onClick={onDisconnect}>Opnieuw proberen</button>
-            </div>
-        </div>
-    );
-}
-
-const ts = {
-    root:  { minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#0f172a", padding: "24px" },
-    card:  { maxWidth: "400px", width: "100%", background: "#1e293b", borderRadius: "12px", padding: "36px", textAlign: "center" as const, boxShadow: "0 8px 32px rgba(0,0,0,0.4)" },
-    icon:  { margin: "0 0 12px", fontSize: "32px" },
-    title: { margin: "0 0 12px", fontSize: "20px", fontWeight: "600" as const, color: "#f1f5f9" },
-    body:  { margin: "0 0 24px", fontSize: "14px", color: "#94a3b8", lineHeight: 1.6 },
-    btn:   { width: "100%", padding: "12px", fontSize: "15px", fontWeight: "600" as const, background: "#6366f1", color: "#fff", border: "none", borderRadius: "8px", cursor: "pointer" },
-} as const;
+type UiPhase = "boot" | "home" | "session";
+type ReviewView = { page: "results" } | { page: "details"; index: number };
 
 // ─── Demo ─────────────────────────────────────────────────────────────────────
 
 export function Demo() {
     const { capture, ready, videoRef } = useCapture();
 
-    const [streamedAdvice, setStreamedAdvice] = useState("");
-    const [finalMessage,   setFinalMessage]   = useState<SessionComplete | null>(null);
-    // The live MediaStream, captured after capture.start() so PlayerScreen can
-    // re-bind it to its own video element when it mounts.
+    const [uiPhase, setUiPhase] = useState<UiPhase>("boot");
+    const [finalMessage, setFinalMessage] = useState<SessionComplete | null>(null);
     const [liveStream, setLiveStream] = useState<MediaStream | null>(null);
+    const [cameraError, setCameraError] = useState<string | null>(null);
+    // Which step of which round is showing; the round number is sessionHistory.length.
+    const [clipStep, setClipStep] = useState<{ round: number; step: "watch" | "record" }>({ round: 0, step: "watch" });
+    const [resultsShown, setResultsShown] = useState(false);
+    const [review, setReview] = useState<ReviewView>({ page: "results" });
+    const [viewedDetails, setViewedDetails] = useState<boolean[]>([false, false, false, false]);
+    // A between-rounds loading bar is on screen and has not reached 100 % yet.
+    // It stays until it is full, even when the next video / the results are
+    // already there (user rule: 100 % is the finish line, the bar never restarts).
+    const [roundBar, setRoundBar] = useState(false);
 
-    const preloadEls   = useRef<HTMLVideoElement[]>([]);
-    const demoStateRef = useRef({ finalMessage });
-    demoStateRef.current = { finalMessage };
+    const autoSelected = useRef(false);
+    const finalMessageRef = useRef<SessionComplete | null>(null);
 
     const handleMessage = (msg: ServerMessage) => {
-        if (msg.type === "feedback_token") {
-            setStreamedAdvice(prev => prev + msg.token);
-        }
-        if (msg.type === "session_complete" && demoStateRef.current.finalMessage === null) {
+        if (msg.type === "session_complete" && finalMessageRef.current === null) {
+            finalMessageRef.current = msg;
             setFinalMessage(msg);
-        }
-        if (msg.type === "clip_candidates") {
-            preloadEls.current = [];
-            msg.candidates.forEach(c => {
-                const el = document.createElement("video");
-                el.preload = "auto";
-                el.src = c.video_url;
-                preloadEls.current.push(el);
-            });
         }
     };
 
     const {
+        state, queuePos, scenarios, currentClipData, feedbackUnavailable, sessionHistory,
         state, queuePos, scenarios, currentClipData, feedbackUnavailable,
         transcript, partialTranscript, speaking, lastSpeechEvent,
         connect, disconnect, selectScenario, sendClipEnded,
     } = useSession(capture, { onMessage: handleMessage });
 
-    // ── Timeout conditions — network round-trips only ─────────────────────────
-    // Evaluation and feedback are AI operations with unbounded latency.
-    // They must never be timed out client-side — only the server knows when
-    // they are done. The server already has its own FEEDBACK_TIMEOUT_MS guard
-    // and will send error{code:"feedback_unavailable"} if Ollama times out.
-    const waitingForScenarios = (state === "connecting" || state === "selecting") && scenarios.length === 0;
-    const waitingForClipData  = state === "active" && currentClipData === null;
+    // ── Auto-select the first scenario (no scenario-select page) ──────────────
+    useEffect(() => {
+        if (uiPhase !== "session" || state !== "selecting" || scenarios.length === 0 || autoSelected.current) return;
+        autoSelected.current = true;
+        const first = scenarios[0];
+        selectScenario(first.scenario_id, first.entry_clip_id);
+    }, [uiPhase, state, scenarios, selectScenario]);
 
-    const scenariosTimedOut = useStuckTimeout(waitingForScenarios);
-    const clipDataTimedOut  = useStuckTimeout(waitingForClipData);
-
-    // ── Connect / select ──────────────────────────────────────────────────────
-    const handleConnect = async () => {
-        await connect();
-    };
-
-    const handleSelectScenario = async (sc: ScenarioSummary) => {
-        if (videoRef.current) {
-            await capture.start(videoRef.current);
-            // Snapshot the stream so PlayerScreen can re-bind it to its own
-            // video element when it mounts. Without this, the stream is bound
-            // to the hidden 1×1 element and the visible webcam shows nothing.
-            setLiveStream(capture.getStream());
-        }
-        selectScenario(sc.scenario_id, sc.entry_clip_id);
-    };
-
-    const handleRestart = () => {
-        disconnect();
-        setStreamedAdvice("");
-        setFinalMessage(null);
-        setLiveStream(null);
-        preloadEls.current = [];
-    };
-
+    // ── Release the camera when the session is over ───────────────────────────
     useEffect(() => {
         if (state === "idle" || state === "completed") {
             capture.stop();
@@ -173,86 +102,175 @@ export function Demo() {
         }
     }, [state, capture]);
 
-    // ─── Persistent hidden video element ──────────────────────────────────────
-    // Rendered on every screen EXCEPT the active+clip-data branch where
-    // PlayerScreen renders its own visible <video ref={videoRef}>.
-    const hiddenVideo = (
-        <video ref={videoRef} muted playsInline
-               style={{ position: "fixed", opacity: 0, pointerEvents: "none", width: 1, height: 1, top: 0, left: 0 }}
-        />
-    );
+    // ── Timeouts (network round-trips only) ───────────────────────────────────
+    const inSession = uiPhase === "session";
+    const waitingForScenarios = inSession && (state === "connecting" || state === "selecting") && scenarios.length === 0;
+    const waitingForClipData = inSession && state === "active" && currentClipData === null;
+    const scenariosTimedOut = useStuckTimeout(waitingForScenarios, NETWORK_TIMEOUT_MS);
+    const clipDataTimedOut = useStuckTimeout(waitingForClipData, NETWORK_TIMEOUT_MS);
+    const captureInitTimedOut = useStuckTimeout(uiPhase === "boot" && !ready, CAPTURE_INIT_TIMEOUT_MS);
 
-    // ─── Screen selection ─────────────────────────────────────────────────────
-
-    if (state === "idle" || state === "error") {
-        return <>{hiddenVideo}<LandingScreen ready={ready} onConnect={handleConnect} /></>;
-    }
-
-    if (state === "queued") {
-        return <>{hiddenVideo}<QueueScreen queuePos={queuePos} onDisconnect={handleRestart} /></>;
-    }
-
-    if (state === "connecting" || state === "selecting") {
-        if (scenariosTimedOut) {
-            return <>{hiddenVideo}<TimeoutScreen
-                message="De server reageerde niet op tijd. Controleer de verbinding en probeer het opnieuw."
-                onDisconnect={handleRestart}
-            /></>;
+    // ── Actions ───────────────────────────────────────────────────────────────
+    const handleAccept = async () => {
+        setCameraError(null);
+        autoSelected.current = false;
+        setUiPhase("session");
+        try {
+            if (!videoRef.current) throw new Error("capture video element missing");
+            await capture.start(videoRef.current);
+            setLiveStream(capture.getStream());
+        } catch (e) {
+            console.error("[Demo] camera/microphone unavailable:", e);
+            capture.stop();
+            setCameraError(e instanceof Error ? e.message : String(e));
+            return;
         }
-        return <>{hiddenVideo}<ScenarioScreen scenarios={scenarios} onSelect={sc => void handleSelectScenario(sc)} /></>;
-    }
+        await connect();
+    };
 
-    if (state === "completed" || finalMessage !== null) {
-        // No client-side timeout for feedback. The server sends
-        // error{code:"feedback_unavailable"} if Ollama cannot respond in time —
-        // that is the correct and only signal to use.
-        return <>{hiddenVideo}<DebriefScreen
-            streamedAdvice={streamedAdvice}
-            finalMessage={finalMessage}
-            feedbackUnavailable={feedbackUnavailable}
-            onRestart={handleRestart}
-        /></>;
-    }
+    /** TRY AGAIN / RETRY: drop the session and start again from the loading screen. */
+    const handleRestart = () => {
+        disconnect();
+        capture.stop();
+        setLiveStream(null);
+        setFinalMessage(null);
+        finalMessageRef.current = null;
+        setCameraError(null);
+        setClipStep({ round: 0, step: "watch" });
+        setResultsShown(false);
+        setReview({ page: "results" });
+        setViewedDetails([false, false, false, false]);
+        setRoundBar(false);
+        autoSelected.current = false;
+        setUiPhase("boot");
+    };
 
-    if (state === "paused") {
-        // No client-side timeout for evaluation. The AI stack (Whisper + classifier)
-        // takes as long as it takes. EvaluatingScreen waits until clip_selected arrives.
-        return <>{hiddenVideo}<EvaluatingScreen /></>;
-    }
+    const openDetails = (index: number) => {
+        setReview({ page: "details", index });
+        setViewedDetails(v => v.map((seen, i) => seen || i === index));
+    };
 
-    if (state === "active") {
-        if (clipDataTimedOut) {
-            return <>{hiddenVideo}<TimeoutScreen
-                message="De clipgegevens kwamen niet aan. Controleer of de scenario's correct zijn geconfigureerd."
-                onDisconnect={handleRestart}
-            /></>;
+    // ── Screen selection ──────────────────────────────────────────────────────
+    const round = sessionHistory.length;
+    const step = clipStep.round === round ? clipStep.step : "watch";
+
+    const renderScreen = () => {
+        if (uiPhase === "boot") {
+            if (captureInitTimedOut) {
+                return <StatusScreen title="SYSTEM ERROR" lines={["CAMERA / FACE TRACKING MODULE FAILED TO LOAD.", "RELOAD THE PAGE TO TRY AGAIN."]} />;
+            }
+            return <BootScreen ready={ready} onDone={() => setUiPhase("home")} />;
         }
-        if (currentClipData !== null) {
-            return <PlayerScreen
-                videoRef={videoRef}
-                stream={liveStream}
-                currentClipId={currentClipData.clip_id}
-                clipMeta={currentClipData}
-                onClipEnded={sendClipEnded}
-                responseDurationSeconds={RESPONSE_DURATION_SECONDS}
-                liveTranscript={transcript}
-                partialTranscript={partialTranscript}
-                speaking={speaking}
-                lastSpeechEvent={lastSpeechEvent}
+
+        if (uiPhase === "home") {
+            return <IntroScreen onAccept={() => void handleAccept()} />;
+        }
+
+        // ── uiPhase === "session" ──
+        if (cameraError) {
+            return <StatusScreen
+                title="CAMERA ACCESS DENIED"
+                lines={["THIS SIMULATION NEEDS YOUR CAMERA AND MICROPHONE.", "ALLOW ACCESS IN YOUR BROWSER AND TRY AGAIN."]}
+                buttonLabel="RETRY" onButton={handleRestart}
             />;
         }
-        return <>{hiddenVideo}
-            <div style={loadingStyle}>
-                <p style={{ color: "#94a3b8", fontFamily: "sans-serif" }}>Clip laden…</p>
-            </div>
-        </>;
-    }
 
-    return null;
+        const sessionFinished = state === "completed" || finalMessage !== null;
+
+        // Problems interrupt any loading screen at once.
+        const problem = sessionFinished ? null : renderProblem();
+        if (problem) return problem;
+
+        // A between-rounds bar that is still running finishes first: it runs on
+        // to 100 % as soon as the next video or the results are there.
+        const nextReady = sessionFinished || (state === "active" && currentClipData !== null);
+        const roundLoading = (
+            <RoundLoadingScreen ready={nextReady} onStart={() => setRoundBar(true)} onDone={() => setRoundBar(false)} />
+        );
+        if (roundBar) return roundLoading;
+
+        if (sessionFinished) {
+            const feedbackReady = finalMessage !== null || feedbackUnavailable;
+            if (!resultsShown) {
+                return <ResultsLoadingScreen ready={feedbackReady} onDone={() => setResultsShown(true)} />;
+            }
+            if (review.page === "details") {
+                const allViewed = viewedDetails.every(Boolean);
+                return <DetailsScreen
+                    key={`details-${review.index}`}
+                    index={review.index}
+                    onSelect={openDetails}
+                    onBack={() => setReview({ page: "results" })}
+                    showTryAgain={review.index === 3 || allViewed}
+                    onTryAgain={handleRestart}
+                />;
+            }
+            return <ResultsScreen onDetails={() => openDetails(0)} />;
+        }
+
+        if (state === "active" && currentClipData !== null) {
+            if (step === "record") {
+                return <RecordScreen
+                    key={`record-${round}`}
+                    stream={liveStream}
+                    responseNumber={round + 1}
+                    onSubmit={() => sendClipEnded(currentClipData.clip_id)}
+                />;
+            }
+            return <VideoScreen
+                key={`video-${round}`}
+                clip={currentClipData}
+                videoNumber={round + 1}
+                onRecord={() => setClipStep({ round, step: "record" })}
+            />;
+        }
+
+        // connecting / selecting / paused (evaluating) / waiting for clip data
+        return roundLoading;
+    };
+
+    /** Queue position, server errors and timeouts (console-style status screens), or null. */
+    const renderProblem = () => {
+        if (state === "error" || state === "dropped") {
+            return <StatusScreen
+                title={state === "dropped" ? "CONNECTION LOST" : "CONNECTION FAILED"}
+                lines={["THE TRAINING SERVER COULD NOT BE REACHED.", "CHECK THE CONNECTION AND TRY AGAIN."]}
+                buttonLabel="RETRY" onButton={handleRestart}
+            />;
+        }
+
+        if (state === "queued") {
+            return <StatusScreen
+                title="IN QUEUE"
+                lines={[`QUEUE POSITION: ${queuePos ?? "..."}`, "ALL TRAINING SLOTS ARE IN USE. PLEASE STAND BY..."]}
+                buttonLabel="CANCEL" onButton={handleRestart}
+            />;
+        }
+
+        if (scenariosTimedOut || clipDataTimedOut) {
+            return <StatusScreen
+                title="SERVER TIMEOUT"
+                lines={[scenariosTimedOut
+                    ? "THE SERVER DID NOT RESPOND IN TIME."
+                    : "THE SCENARIO DATA DID NOT ARRIVE. CHECK THE SCENARIO CONFIGURATION."]}
+                buttonLabel="RETRY" onButton={handleRestart}
+            />;
+        }
+
+        if (state === "selecting" && scenarios.length === 0) {
+            return <StatusScreen title="NO SCENARIOS" lines={["NO TRAINING SCENARIOS ARE AVAILABLE ON THE SERVER."]}
+                                 buttonLabel="RETRY" onButton={handleRestart} />;
+        }
+
+        return null;
+    };
+
+    return (
+        <>
+            {/* Capture source for the frame loop — always mounted, never visible. */}
+            <video ref={videoRef} muted playsInline
+                   style={{ position: "fixed", opacity: 0, pointerEvents: "none", width: 1, height: 1, top: 0, left: 0 }} />
+            <Stage>{renderScreen()}</Stage>
+        </>
+    );
 }
-
-const loadingStyle: React.CSSProperties = {
-    minHeight: "100vh", display: "flex",
-    alignItems: "center", justifyContent: "center",
-    background: "#0f172a",
-};
