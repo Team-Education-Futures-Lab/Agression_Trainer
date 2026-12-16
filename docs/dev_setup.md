@@ -60,8 +60,11 @@ docker compose up -d ollama
 docker compose exec ollama ollama pull llama3.2
 
 # 4. Start the full stack
-docker compose up --build
+docker compose up --build client app transcription evaluation feedback ollama
 ```
+
+> Always name the services. Without names, Compose skips `client` and `app`; with
+> `--profile default` it also starts the devtools variants, which take the same ports.
 
 The app will be available at `http://localhost:3000` (client) and `http://localhost:3001` (app API).
 
@@ -337,7 +340,7 @@ All Dockerfiles expect the build context to be the **repo root**, not the servic
 Always build via `docker compose` from the repo root:
 
 ```bash
-docker compose up --build
+docker compose up --build client app transcription evaluation feedback ollama
 ```
 
 Do not run `docker build` directly inside a service directory — the build will fail because `shared/` will be outside the build context.
@@ -375,17 +378,17 @@ For Python containers, open each service directory separately in **PyCharm** wit
 
 ```bash
 # Start full stack
-docker compose up
+docker compose up client app transcription evaluation feedback ollama
 
 # Start with rebuilt images (after code changes)
-docker compose up --build
+docker compose up --build client app transcription evaluation feedback ollama
 
 # Start without Ollama (all stubs active)
 docker compose up app client transcription evaluation feedback
 
 # Scale transcription or evaluation workers
-docker compose up --scale transcription=3
-docker compose up --scale evaluation=3
+docker compose up --scale transcription=3 client app transcription evaluation feedback ollama
+docker compose up --scale evaluation=3 client app transcription evaluation feedback ollama
 
 # Start with devtools page compiled into the client (development only)
 docker compose --profile devtools up --build

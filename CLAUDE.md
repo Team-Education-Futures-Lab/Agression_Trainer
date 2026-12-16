@@ -35,7 +35,9 @@ Each runs in its own container and they talk over HTTP and WebSocket only.
 There is no Node on the host; use Docker.
 
 ```bash
-docker compose up -d --build          # run everything: client on :3000, app on :3001
+# Run everything: client on :3000, app on :3001. Name the services: without names, client and
+# app are skipped, and `--profile default` also starts the unauthenticated devtools variants.
+docker compose up -d --build client app transcription evaluation feedback ollama
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/repo -w /repo/app node:22-alpine npx vitest run
 docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/repo -w /repo/client node:22-alpine sh -c "npx tsc -b && npx eslint src/demo src/admin"
 ```

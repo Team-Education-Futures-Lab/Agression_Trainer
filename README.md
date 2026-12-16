@@ -96,6 +96,9 @@ docker compose up --build app client transcription evaluation feedback
 
 - App API: `http://localhost:3001`
 
+> Always name the services. Without names, Compose skips `client` and `app`; with
+> `--profile default` it also starts the devtools variants, which take the same ports.
+
 > The client image bakes in `http://localhost:3001` / `ws://localhost:3001` as the App
 > URL. Accessing the stack from another host means rebuilding the client with
 > `--build-arg VITE_APP_HTTP_URL=… --build-arg VITE_APP_WS_URL=…` (or using
@@ -106,7 +109,7 @@ docker compose up --build app client transcription evaluation feedback
 ```bash
 docker compose up -d ollama
 docker compose exec ollama ollama pull llama3.2
-docker compose up --build
+docker compose up --build client app transcription evaluation feedback ollama
 ```
 
 Switch individual services to real implementations via their own `.env`:
@@ -123,8 +126,8 @@ hash — no proxy container.
 
 | Goal                    | How                                                                        |
 |-------------------------|---------------------------------------------------------------------------|
-| Single server           | `docker compose up`                                                        |
-| More transcription/eval | `docker compose up --scale transcription=N --scale evaluation=N`           |
+| Single server           | `docker compose up client app transcription evaluation feedback ollama` |
+| More transcription/eval | `docker compose up --scale transcription=N --scale evaluation=N client app transcription evaluation feedback ollama` |
 | Offload feedback/Ollama | Point `FEEDBACK_URL` at a second (GPU) host                                 |
 | Multi-host AI services  | Set `EVALUATION_URL` / `TRANSCRIPTION_URL` to comma-separated URL lists     |
 

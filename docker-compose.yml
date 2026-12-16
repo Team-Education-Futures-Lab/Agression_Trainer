@@ -1,3 +1,7 @@
+# ─── Starting ─────────────────────────────────────────────────────────────────
+# Name the services; without names, client and app are skipped:
+#   docker compose up --build client app transcription evaluation feedback ollama
+#
 # ─── Developer tools ──────────────────────────────────────────────────────────
 # To enable unauthenticated database management endpoints for development, run:
 #   docker compose --profile devtools up
@@ -7,7 +11,7 @@
 services:
 
   # ── Client ──────────────────────────────────────────────────────────────────
-  # Active on: docker compose up  (default profile)
+  # Active when named: docker compose up client …
   # Not active on: docker compose --profile devtools up
   client:
     build:

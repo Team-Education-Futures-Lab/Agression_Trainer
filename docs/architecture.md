@@ -335,9 +335,9 @@ flowchart TD
 
 | Scenario                   | How                                                                                       |
 |----------------------------|-------------------------------------------------------------------------------------------|
-| Single server              | `docker compose up` — no config changes needed                                            |
-| Scale transcription        | `docker compose up --scale transcription=N` — App pins sessions via hash                  |
-| Scale evaluation           | `docker compose up --scale evaluation=N` — App pins sessions via hash                     |
+| Single server              | `docker compose up client app transcription evaluation feedback ollama` — no config changes needed |
+| Scale transcription        | `docker compose up --scale transcription=N client app transcription evaluation feedback ollama` — App pins sessions via hash |
+| Scale evaluation           | `docker compose up --scale evaluation=N client app transcription evaluation feedback ollama` — App pins sessions via hash |
 | Offload feedback/Ollama    | Set `FEEDBACK_URL` in `.env` to point at a second server                                  |
 | Multi-host AI services     | Set `EVALUATION_URL` and/or `TRANSCRIPTION_URL` to comma-separated lists of host URLs     |
 
