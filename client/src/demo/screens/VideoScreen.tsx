@@ -429,10 +429,12 @@ function RequirementsPanel({ analyser, intensity }: { analyser: AnalyserNode | n
                 <Marker x={x0 + HEADER_MARKER_X} y={111} w={15} h={35} />
                 <Label x={x0 + HEADER_TEXT_X} y={110} size={32}>REQUIREMENTS:</Label>
             </Anchor>
+            {/* Steps numbered 1–4 (user request; were cream blocks): the number keeps its own
+                column, so wrapped lines stay aligned under the text */}
             <div style={{ position: "absolute", top: 190, ...insetX(x0, 1440, 21, 30), display: "flex", flexDirection: "column", gap: 22 }}>
-                {items.map(t => (
-                    <div key={t} style={{ position: "relative", paddingLeft: 21 }}>
-                        <span style={{ position: "absolute", left: 0, top: 7, width: 8, height: 22, background: C.cream80 }} />
+                {items.map((t, i) => (
+                    <div key={t} style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
+                        <span style={{ ...text(30, C.cream80), lineHeight: 1.2, flex: "none" }}>{`${i + 1}.`}</span>
                         <p style={{ ...text(28, C.cream), lineHeight: 1.2, whiteSpace: "normal" }}>{t}</p>
                     </div>
                 ))}
