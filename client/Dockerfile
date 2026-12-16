@@ -22,6 +22,9 @@ FROM node:22-alpine AS builder
 #
 #   VITE_DEV_TOOLS       Set to "true" to include the developer tools page.
 #                        NEVER set this in a production deployment.
+#
+#   VITE_END_ON_SILENCE  "true" (default) ends the demo's response phase after
+#                        TURN_SILENCE_MS of silence following speech.
 # ──────────────────────────────────────────────────────────────────────────────
 
 WORKDIR /app
@@ -40,11 +43,13 @@ ARG VITE_BASE_PATH=/
 ARG VITE_APP_HTTP_URL=http://localhost:3001
 ARG VITE_APP_WS_URL=ws://localhost:3001
 ARG VITE_DEV_TOOLS=false
+ARG VITE_END_ON_SILENCE=true
 
 RUN VITE_BASE_PATH=${VITE_BASE_PATH} \
     VITE_APP_HTTP_URL=${VITE_APP_HTTP_URL} \
     VITE_APP_WS_URL=${VITE_APP_WS_URL} \
     VITE_DEV_TOOLS=${VITE_DEV_TOOLS} \
+    VITE_END_ON_SILENCE=${VITE_END_ON_SILENCE} \
     npm run build
 
 # ── Stage 2: Serve ────────────────────────────────────────────────────────────

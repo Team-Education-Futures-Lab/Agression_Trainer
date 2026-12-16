@@ -383,7 +383,9 @@ app.post("/scenarios", async (req, reply) => {
 
 const MAX_WS_MESSAGE_BYTES        = 256 * 1024;
 const MAX_FRAMES_PER_SECOND       = 60;
-const MAX_AUDIO_CHUNKS_PER_SECOND = 1;
+// The client sends a chunk every ~250 ms (4/s); allow headroom for jitter and
+// bursts after a stall.
+const MAX_AUDIO_CHUNKS_PER_SECOND = 10;
 
 const HEARTBEAT_INTERVAL_MS = config.heartbeatIntervalMs;
 const HEARTBEAT_TIMEOUT_MS  = config.heartbeatTimeoutMs;

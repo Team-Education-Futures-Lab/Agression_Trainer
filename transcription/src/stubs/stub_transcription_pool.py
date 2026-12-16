@@ -28,6 +28,8 @@ class StubTranscriptionPool(TranscriptionPoolInterface):
         sample_rate: int,
         session_id:  str,
         language:    str = "",
+        *,
+        partial:     bool = False,
     ) -> TranscriptSegment:
         return TranscriptSegment(
             text       = "[stub] dit is een teststranscriptie.",

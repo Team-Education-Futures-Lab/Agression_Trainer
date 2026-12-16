@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
     SessionState, ServerMessage,
     ScenarioSummary, ClipData, ClipCandidateData,
-    BehaviourResult, WordTiming,
+    BehaviourResult, WordTiming, SpeechActivity,
 } from "@ar-training/shared";
 import { SessionHandler } from "../session-handler.ts";
 import type { CaptureSession } from "../capture.ts";
@@ -93,6 +93,16 @@ export interface UseSessionResult {
     // Derived convenience values
     sessionId:            string | null;
     transcript:           string;              // accumulated for current clip, cleared on clip_selected
+    /** Provisional text of the utterance being spoken; show after `transcript`. Never evaluated. */
+    partialTranscript:    string;
+    /** True between speech_start and utterance_end for the current clip. */
+    speaking:             boolean;
+    /**
+     * The most recent voice-activity event for the current clip (a new object
+     * per event, so it can drive effects). Null until the first event and
+     * after every clip change.
+     */
+    lastSpeechEvent:      SpeechActivity | null;
     queuePos:             number | null;
     clipScore:            number | null;       // from the most recent clip_selected
     scenarios:            ScenarioSummary[];   // from scenarios_list; empty until received
@@ -139,6 +149,9 @@ export function useSession(capture: CaptureSession, options: UseSessionOptions =
     const [isAdmin,              setIsAdmin]              = useState(false);
     const [sessionId,            setSessionId]            = useState<string | null>(null);
     const [transcript,           setTranscript]           = useState("");
+    const [partialTranscript,    setPartialTranscript]    = useState("");
+    const [speaking,             setSpeaking]             = useState(false);
+    const [lastSpeechEvent,      setLastSpeechEvent]      = useState<SpeechActivity | null>(null);
     const [queuePos,             setQueuePos]             = useState<number | null>(null);
     const [clipScore,            setClipScore]            = useState<number | null>(null);
     const [scenarios,            setScenarios]            = useState<ScenarioSummary[]>([]);
@@ -163,6 +176,13 @@ export function useSession(capture: CaptureSession, options: UseSessionOptions =
         transcriptRef.current = t;
         setTranscript(t);
     };
+    /** Clears committed + provisional transcript and speech state (new clip / idle). */
+    const clearLiveTranscript = () => {
+        updateTranscript("");
+        setPartialTranscript("");
+        setSpeaking(false);
+        setLastSpeechEvent(null);
+    };
     const updateCurrentClipData = (d: ClipData | null) => {
         currentClipDataRef.current = d;
         setCurrentClipData(d);
@@ -175,7 +195,7 @@ export function useSession(capture: CaptureSession, options: UseSessionOptions =
                 if (s === "idle") {
                     setSessionId(null);
                     setIsAdmin(false);
-                    updateTranscript("");
+                    clearLiveTranscript();
                     setQueuePos(null);
                     setClipScore(null);
                     setScenarios([]);
@@ -206,7 +226,14 @@ export function useSession(capture: CaptureSession, options: UseSessionOptions =
                             setQueuePos(msg.queue_position);
                         } else {
                             updateTranscript(msg.transcript);
+                            setPartialTranscript(msg.partial ?? "");
                         }
+                        break;
+
+                    case "speech_activity":
+                        setLastSpeechEvent(msg);
+                        if (msg.event === "speech_start")  setSpeaking(true);
+                        if (msg.event === "utterance_end") setSpeaking(false);
                         break;
 
                     case "scenarios_list":
@@ -236,7 +263,7 @@ export function useSession(capture: CaptureSession, options: UseSessionOptions =
 
                         setSessionHistory(prev => [...prev, entry]);
                         setClipScore(msg.clip_score);
-                        updateTranscript(""); // clear for next clip
+                        clearLiveTranscript(); // clear for next clip
                         setClipCandidates([]);
                         break;
                     }
@@ -316,6 +343,9 @@ export function useSession(capture: CaptureSession, options: UseSessionOptions =
         isAdmin,
         sessionId,
         transcript,
+        partialTranscript,
+        speaking,
+        lastSpeechEvent,
         queuePos,
         clipScore,
         scenarios,

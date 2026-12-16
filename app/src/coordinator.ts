@@ -215,14 +215,21 @@ export class Coordinator {
             this.authHeader,
             this.wsFactory,
             sequence,
-            (sid, transcript) => sendFn({
+            (sid, transcript, partial) => sendFn({
                 type:           "session_update",
                 session_id:     sid,
                 transcript,
+                partial,
                 queue_position: null,
             }),
             language,
             this.frameStride,
+            (sid, event, t) => sendFn({
+                type:       "speech_activity",
+                session_id: sid,
+                event,
+                t,
+            }),
         );
     }
 

@@ -127,7 +127,7 @@ export function Demo() {
 
     const {
         state, queuePos, scenarios, currentClipData, feedbackUnavailable,
-        transcript,
+        transcript, partialTranscript, speaking, lastSpeechEvent,
         connect, disconnect, selectScenario, sendClipEnded,
     } = useSession(capture, { onMessage: handleMessage });
 
@@ -236,6 +236,9 @@ export function Demo() {
                 onClipEnded={sendClipEnded}
                 responseDurationSeconds={RESPONSE_DURATION_SECONDS}
                 liveTranscript={transcript}
+                partialTranscript={partialTranscript}
+                speaking={speaking}
+                lastSpeechEvent={lastSpeechEvent}
             />;
         }
         return <>{hiddenVideo}

@@ -20,13 +20,15 @@ from auth import make_verify_token, ws_verify_token
 from config import load_config, TranscriptionConfig
 from interfaces import HealthStatus, WorkerStatus, TranscriptionPoolInterface
 from session_store import SessionStore
-from transcription_service import TranscriptionService, window_bytes_for_seconds
+from segmenter import SegmenterParams
+from streaming_vad import make_vad_factory
+from transcription_service import TranscriptionService
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # How long to wait for the next message from the App container before treating
-# the connection as dead. Audio chunks arrive approximately every 2 s during
+# the connection as dead. Audio chunks arrive approximately every 250 ms during
 # active recording. 30 s is generous enough to cover any pause in the scenario,
 # while still recovering slots if the TCP connection dies silently.
 _WS_RECEIVE_TIMEOUT_S = 30.0
@@ -54,7 +56,16 @@ def create_app() -> FastAPI:
     pool  = _make_pool(cfg)
     svc   = TranscriptionService(
         pool, store,
-        min_buffer_bytes = window_bytes_for_seconds(cfg.whisper_window_seconds),
+        vad_factory      = make_vad_factory(cfg.vad_impl),
+        segmenter_params = SegmenterParams(
+            threshold            = cfg.vad_threshold,
+            min_speech_ms        = cfg.min_speech_ms,
+            utterance_silence_ms = cfg.utterance_silence_ms,
+            turn_silence_ms      = cfg.turn_silence_ms,
+            pad_ms               = cfg.speech_pad_ms,
+            max_utterance_s      = cfg.max_utterance_seconds,
+        ),
+        partial_interval_ms = cfg.partial_interval_ms,
     )
 
     verify_token = make_verify_token(cfg.internal_api_key)
@@ -62,8 +73,10 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         logger.info(
-            "Transcription container starting — pool=%s device=%s workers=%d default_language=%s",
+            "Transcription container starting — pool=%s device=%s workers=%d default_language=%s "
+            "vad=%s utterance_silence=%dms turn_silence=%dms partials=%dms",
             cfg.pool_impl, cfg.device, pool.worker_count, cfg.whisper_language,
+            cfg.vad_impl, cfg.utterance_silence_ms, cfg.turn_silence_ms, cfg.partial_interval_ms,
         )
         yield
         logger.info("Transcription container shutting down")
@@ -139,7 +152,7 @@ def create_app() -> FastAPI:
         except WebSocketDisconnect:
             logger.info("WS disconnected: session=%s", session_id)
         finally:
-            svc.close_session(session_id)
+            svc.close_session(session_id, websocket)
 
     # ── HTTP endpoints ────────────────────────────────────────────────────────
 
@@ -166,7 +179,7 @@ def create_app() -> FastAPI:
     )
     async def reset(session_id: str):
         """
-        Clear the per-session VAD buffer between clips.
+        Reset the per-session VAD / utterance state between clips.
         Called by the App container after each clip transition.
         """
         svc.reset_session(session_id)

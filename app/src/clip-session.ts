@@ -9,9 +9,25 @@ interface TranscriptMessage {
     text:       string;
     window_seq: number;
     is_final:   boolean;
+    /**
+     * True for a provisional hypothesis of the utterance still in progress.
+     * `text` then replaces any earlier partial; it is never committed.
+     */
+    is_partial?:   boolean;
+    utterance_id?: number;
     confidence: number;
-    /** Session-level word timings (seconds from clip start). Empty array from stub pool. */
+    /** Session-level word timings (seconds from clip start). Empty array from stub pool and partials. */
     words:      WordTiming[];
+}
+
+export type SpeechEventName = "speech_start" | "utterance_end" | "end_of_turn";
+
+interface SpeechEventMessage {
+    type:       "speech_event";
+    session_id: string;
+    event:      SpeechEventName;
+    /** Seconds since clip start. */
+    t:          number;
 }
 
 /**
@@ -27,15 +43,20 @@ export const defaultWsFactory: WsFactory = (url, opts) => new WebSocket(url, opt
 
 /**
  * Called whenever a transcript segment arrives from the Transcription service.
- * Receives the session ID and the full accumulated transcript for the clip so far.
+ * Receives the session ID, the full accumulated committed transcript for the
+ * clip so far, and the provisional text of the utterance in progress ("" if none).
  */
-export type TranscriptUpdateCallback = (sessionId: string, transcript: string) => void;
+export type TranscriptUpdateCallback = (sessionId: string, transcript: string, partial: string) => void;
+
+/** Called for every voice-activity event from the Transcription service. */
+export type SpeechEventCallback = (sessionId: string, event: SpeechEventName, t: number) => void;
 
 // Maximum frames buffered per clip. Matches MAX_FRAMES_PER_CLIP in main.ts.
 const MAX_FRAMES = 3_600;
 
-// Maximum audio chunks queued while the Transcription WebSocket is connecting.
-const MAX_AUDIO_QUEUE = 120;
+// Maximum audio chunks queued while the Transcription WebSocket is connecting
+// (~2 minutes of 250 ms chunks).
+const MAX_AUDIO_QUEUE = 480;
 
 
 //
@@ -51,7 +72,9 @@ const MAX_AUDIO_QUEUE = 120;
 //   - WebSocket connection to the Transcription container
 //   - Audio forwarding (with queue-while-connecting behaviour)
 //   - Frame and MFCC buffering
-//   - Transcript and word timing accumulation
+//   - Transcript and word timing accumulation (committed utterances only;
+//     provisional partials are relayed for live feedback but never committed)
+//   - Relaying voice-activity events (speech_start / utterance_end / end_of_turn)
 //   - Resolving with a complete AnalysisWindow on is_final
 //
 // Does NOT know about: evaluation, feedback, session lifecycle, routing.
@@ -62,6 +85,9 @@ export class ClipSession {
     private readonly mfccs:       MfccMatrix[] = [];
     private readonly audioQueue:  string[]     = [];
     private transcript            = "";
+    private partial               = "";
+    private partialUtteranceId    = 0;
+    private lastCommittedId       = 0;
     private readonly words:       WordTiming[] = [];
     private flushed               = false;
     private finalReceived         = false;
@@ -76,6 +102,7 @@ export class ClipSession {
     private readonly authHeader:         string;
     private readonly sequence:           number = 1;
     private readonly onTranscriptUpdate: TranscriptUpdateCallback | undefined;
+    private readonly onSpeechEvent:      SpeechEventCallback | undefined;
     private readonly frameStride:        number;
     private framesReceived               = 0;
 
@@ -91,6 +118,7 @@ export class ClipSession {
         language:            string = "",
         /** Keep only every Nth received frame (1 = keep all). */
         frameStride:         number = 1,
+        onSpeechEvent?:      SpeechEventCallback,
     ) {
         this.sessionId          = sessionId;
         this.clip               = clip;
@@ -98,6 +126,7 @@ export class ClipSession {
         this.authHeader         = authHeader;
         this.sequence           = sequence;
         this.onTranscriptUpdate = onTranscriptUpdate;
+        this.onSpeechEvent      = onSpeechEvent;
         this.frameStride        = Math.max(1, Math.floor(frameStride));
 
         this.promise = new Promise(res => { this.resolve = res; });
@@ -123,8 +152,32 @@ export class ClipSession {
 
         this.ws.on("message", (raw: Buffer) => {
             try {
-                const msg = JSON.parse(raw.toString()) as TranscriptMessage;
+                const msg = JSON.parse(raw.toString()) as TranscriptMessage | SpeechEventMessage;
+
+                if (msg.type === "speech_event") {
+                    this.onSpeechEvent?.(this.sessionId, msg.event, msg.t);
+                    return;
+                }
                 if (msg.type !== "transcript") return;
+
+                const uid = msg.utterance_id ?? 0;
+
+                if (msg.is_partial) {
+                    // Provisional text for the utterance in progress — shown,
+                    // never committed. A late partial for an utterance that has
+                    // already been committed is ignored.
+                    if (this.finalReceived || uid <= this.lastCommittedId) return;
+                    this.partial            = msg.text;
+                    this.partialUtteranceId = uid;
+                    this.onTranscriptUpdate?.(this.sessionId, this.transcript, this.partial);
+                    return;
+                }
+
+                // Committed text supersedes the partial of the same utterance.
+                this.lastCommittedId = Math.max(this.lastCommittedId, uid);
+                if (msg.is_final || this.partialUtteranceId <= this.lastCommittedId) {
+                    this.partial = "";
+                }
 
                 if (msg.text) {
                     this.transcript = this.transcript
@@ -141,7 +194,7 @@ export class ClipSession {
                     }
                 }
 
-                this.onTranscriptUpdate?.(this.sessionId, this.transcript);
+                this.onTranscriptUpdate?.(this.sessionId, this.transcript, this.partial);
 
                 if (msg.is_final) {
                     this.finalReceived = true;

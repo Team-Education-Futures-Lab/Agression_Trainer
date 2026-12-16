@@ -85,8 +85,8 @@ transcript segment arrives.
 
 **Transcription container responsibilities:**
 - Maintain a per-connection PCM accumulation buffer for the clip
-- Dispatch rolling transcription windows as audio accumulates, emitting partial `Transcript` messages
-- On `POST /transcription/finalise/{session_id}`, transcribe any remaining buffered audio and emit a final `Transcript` message (`is_final: true`)
+- Detect speech with Silero VAD and transcribe per utterance: provisional `Transcript` messages (`is_partial: true`) while speaking, a committed `Transcript` after each pause, plus `speech_start` / `utterance_end` / `end_of_turn` events
+- On `POST /transcription/finalise/{session_id}`, commit the utterance still in progress, wait for pending transcriptions and emit a final `Transcript` message (`is_final: true`)
 
 ---
 
@@ -234,4 +234,4 @@ normally; the first branch condition covering score ≥ 0 is selected.
 | `clip_selected` sent                          | After evaluation completes; before buffer resets                |
 | ClipSession resolve timeout                   | 5s — if final transcript not received, clip proceeds without it |
 | `video_frame` rate limit                      | 60 frames per second — excess frames dropped silently           |
-| `audio_chunk` rate limit                      | 1 chunk per second — excess chunks dropped silently             |
+| `audio_chunk` rate limit                      | 10 chunks per second (client sends ~4/s) — excess dropped       |

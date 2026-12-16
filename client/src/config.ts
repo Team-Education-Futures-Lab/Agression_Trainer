@@ -18,3 +18,13 @@ export const APP_HTTP_URL = (
 // setting VITE_APP_HTTP_URL alone is sufficient.
 export const APP_WS_URL = import.meta.env["VITE_APP_WS_URL"] as string | undefined
     ?? APP_HTTP_URL.replace(/^https:\/\//, "wss://").replace(/^http:\/\//, "ws://");
+
+/**
+ * End the respond phase automatically once the student has spoken and then
+ * stayed silent for TURN_SILENCE_MS (a Transcription-service setting, default
+ * 3 s). Build-time arg VITE_END_ON_SILENCE; set to "false" or "0" to disable,
+ * so only the countdown timer and the "Klaar" button end the phase.
+ */
+export const END_RESPONSE_ON_SILENCE = !["false", "0", "off"].includes(
+    String(import.meta.env["VITE_END_ON_SILENCE"] ?? "true").toLowerCase(),
+);

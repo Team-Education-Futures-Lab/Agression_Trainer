@@ -146,7 +146,14 @@ The Transcription container has a real Whisper implementation (`TRANSCRIPTION_PO
 | `WHISPER_LANGUAGE`   | `nl`         | ISO 639-1 language code passed to Whisper.                                           |
 | `WHISPER_WORKERS`    | `4`          | Number of `WhisperModel` instances in the pool — controls transcription parallelism. |
 | `WHISPER_BEAM_SIZE`  | `5`          | Beam search width passed to `model.transcribe()`. Lower for faster, less accurate decoding (e.g. `1` for greedy). |
-| `WHISPER_WINDOW_SECONDS` | `6`      | Seconds of audio buffered per rolling Whisper window (min `1`). Also the worst-case size of the final, blocking transcription at the end of a clip; lower it for a faster clip transition, at some cost in accuracy. |
+| `VAD_IMPL`           | `silero`     | Voice-activity detection: `silero` (Silero VAD v6 model bundled with faster-whisper) or `energy` (simple loudness threshold, for tests/dev). |
+| `VAD_THRESHOLD`      | `0.5`        | Speech probability above which a 32 ms frame counts as speech (silence below this minus 0.15). |
+| `MIN_SPEECH_MS`      | `250`        | Shorter bursts (clicks, coughs) are ignored. |
+| `UTTERANCE_SILENCE_MS` | `600`      | Pause that closes an utterance → its definitive text is transcribed and pushed. |
+| `TURN_SILENCE_MS`    | `3000`       | Silence after speech that emits `end_of_turn`; the demo then ends the response phase. Must be greater than `UTTERANCE_SILENCE_MS`. |
+| `PARTIAL_INTERVAL_MS` | `1000`      | While speaking, provisional text is pushed about this often (greedy decode). `0` disables partials. |
+| `SPEECH_PAD_MS`      | `300`        | Audio kept before and after each utterance so first/last syllables are not cut. |
+| `MAX_UTTERANCE_SECONDS` | `15`      | Longer utterances are split at the quietest moment. |
 | `DEVICE`             | `cpu`        | `cpu` or `cuda`. CUDA requires the NVIDIA Container Toolkit.                         |
 | `PORT`               | `8003`       | Internal listen port.                                                                |
 
@@ -196,6 +203,7 @@ For local development, set them in `client/.env.local` (Vite reads this at `npm 
 | `VITE_APP_WS_URL`   | `ws://localhost:3001`   | WebSocket URL for the App container                                                                                          |
 | `VITE_APP_HTTP_URL` | `http://localhost:3001` | HTTP URL for the App container                                                                                               |
 | `VITE_BASE_PATH`    | `/`                     | URL prefix for all asset references (used behind a Traefik strip-prefix). Must begin and end with `/` when set to a subpath. |
+| `VITE_END_ON_SILENCE` | `true`                | End the demo's response phase automatically after `TURN_SILENCE_MS` of silence following speech. `false` = only the timer / "Klaar" button. |
 
 > ⚠️ **`VITE_DEV_TOOLS`** — when set to `true` at build time, the `/devtools` page is compiled into the client. **Never set this in production builds.** See the Developer tools section below.
 

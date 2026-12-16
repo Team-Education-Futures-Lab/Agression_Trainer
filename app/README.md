@@ -63,7 +63,8 @@ See `docs/api_contract.md` for the full wire format. See `docs/admin_and_tooling
 | Client → Server | `clip_ended`       | Signals that a clip has finished playing                                                                                        |
 | Client → Server | `get_scenarios`    | Request the list of available scenarios                                                                                         |
 | Client → Server | `request_clip`     | Request clip metadata and video URL, with optional activation                                                                   |
-| Server → Client | `session_update`   | Accumulated transcript so far — sent on each finalised Whisper segment                                                          |
+| Server → Client | `session_update`   | Accumulated committed transcript so far plus the provisional `partial` of the utterance being spoken                            |
+| Server → Client | `speech_activity`  | Voice-activity event relayed from Transcription: `speech_start`, `utterance_end`, `end_of_turn` (3 s silence after speech)      |
 | Server → Client | `clip_candidates`  | Full clip data for every possible next clip, sent immediately on `clip_ended` for parallel preloading                           |
 | Server → Client | `clip_selected`    | The clip to play next and the clip score, sent once evaluation completes                                                        |
 | Server → Client | `debug_eval`       | Full evaluation debug data — **admin sessions only**, sent immediately after `clip_selected`. Never sent to non-admin sessions. |
