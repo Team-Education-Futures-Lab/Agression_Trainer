@@ -3,19 +3,20 @@
 //
 // Runs in AudioWorkletGlobalScope. Cannot import from the main bundle.
 // Accumulates Float32 samples from the microphone and posts a buffer to the
-// main thread every CHUNK_FRAMES frames (approximately 2 seconds at 48 kHz).
+// main thread every CHUNK_DURATION_S (250 ms) worth of frames.
 //
 // The main thread is responsible for resampling, s16le encoding, base64
 // encoding, and MFCC computation — Meyda cannot run inside a worklet.
 // =============================================================================
 
-// Target chunk duration is 2 seconds. At 48 kHz (the most common browser
-// sample rate) that is 96000 frames. At 44100 Hz it is 88200. We use the
-// AudioContext's actual sampleRate at registration time.
-const CHUNK_DURATION_S = 2;
+// Target chunk duration is 250 ms: short chunks let the Transcription service
+// detect speech start/end and push provisional text quickly. At 48 kHz that is
+// 12000 frames. We use the AudioContext's actual sampleRate at registration time.
+// Keep in sync with AUDIO_CHUNK_SECONDS in capture.ts.
+const CHUNK_DURATION_S = 0.25;
 
 // AudioWorklet processes in blocks of 128 frames. We accumulate until we
-// have enough blocks for ~2 seconds, then flush.
+// have enough blocks for ~250 ms, then flush.
 class PcmProcessor extends AudioWorkletProcessor {
     private readonly chunkFrames: number;
     private buffer: Float32Array;

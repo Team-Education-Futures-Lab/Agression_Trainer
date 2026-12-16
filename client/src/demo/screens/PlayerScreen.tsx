@@ -9,8 +9,12 @@
 //
 // Phase 2 — Respond
 //   Countdown timer (responseDurationSeconds, default 30 s) counts down.
-//   "Klaar met reageren" button lets the student end early. Either path calls
-//   onClipEnded(currentClipId).
+//   "Klaar met reageren" button lets the student end early. The phase also
+//   ends automatically on an `end_of_turn` speech event (the Transcription
+//   service sends it after TURN_SILENCE_MS — default 3 s — of silence following
+//   speech), but only when the student actually spoke during this respond
+//   phase. Disabled with VITE_END_ON_SILENCE=false. Every path calls
+//   onClipEnded(currentClipId) exactly once.
 //
 //   The phase can only advance to "respond" once per clip mount (phaseAdvanced
 //   ref). This prevents spurious double-advances if onEnded somehow fires
@@ -21,11 +25,13 @@
 //   display the webcam at a fixed 4:3 aspect ratio — no flex-stretch.
 //
 // Live transcript:
-//   Shown in respond phase as confirmation that Whisper is working.
+//   Shown in respond phase: committed text followed by the provisional text of
+//   the utterance being spoken (dimmed), plus a pulsing dot while speaking.
 // =============================================================================
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ClipData } from "@ar-training/shared";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ClipData, SpeechActivity } from "@ar-training/shared";
+import { END_RESPONSE_ON_SILENCE } from "../../config.ts";
 
 interface PlayerScreenProps {
     videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -34,7 +40,13 @@ interface PlayerScreenProps {
     clipMeta: ClipData | null;
     onClipEnded: (clipId: string) => void;
     responseDurationSeconds: number;
-    liveTranscript: string;
+    liveTranscript:          string;
+    /** Provisional text of the utterance being spoken; shown dimmed after liveTranscript. */
+    partialTranscript:       string;
+    /** True while the student is speaking (speech_start … utterance_end). */
+    speaking:                boolean;
+    /** Most recent voice-activity event for this clip; drives end-on-silence. */
+    lastSpeechEvent:         SpeechActivity | null;
 }
 
 type Phase = "watch" | "respond";
@@ -69,10 +81,17 @@ export function PlayerScreen({
     // Guards — reset on each clip mount via the clip-change effect below.
     // endedRef:       prevents onClipEnded from firing more than once per clip.
     // phaseAdvanced:  prevents phase advancing to "respond" more than once per clip.
-    const endedRef = useRef(false);
-    const phaseAdvanced = useRef(false);
-    const clipIdRef = useRef(currentClipId);
-    clipIdRef.current = currentClipId;
+    const endedRef        = useRef(false);
+    const phaseAdvanced   = useRef(false);
+    const clipIdRef       = useRef(currentClipId);
+    clipIdRef.current     = currentClipId;
+    // End-on-silence bookkeeping:
+    //   spokeInRespond    — the student spoke during this respond phase
+    //   handledEvent      — last speech event already processed, so an event is
+    //                       acted on once (in the phase it arrived in) and never
+    //                       re-evaluated when the phase changes later
+    const spokeInRespond  = useRef(false);
+    const handledEvent    = useRef<SpeechActivity | null>(null);
 
     // ── Stream binding ────────────────────────────────────────────────────────
     useLayoutEffect(() => {
@@ -92,7 +111,33 @@ export function PlayerScreen({
         setVideoFailed(false);
         endedRef.current = false;
         phaseAdvanced.current = false;
+        spokeInRespond.current = false;
     }, [currentClipId, responseDurationSeconds]);
+
+    // ── End the clip (timer, button or end-on-silence) — at most once ─────────
+    const finishClip = useCallback(() => {
+        if (endedRef.current) return;
+        endedRef.current = true;
+        setEnded(true);
+        onClipEnded(clipIdRef.current);
+    }, [onClipEnded]);
+
+    // ── End on silence ────────────────────────────────────────────────────────
+    // Every speech event is handled once. Events that arrive during the watch
+    // phase are consumed without effect, so speech while watching never ends
+    // the respond phase.
+    useEffect(() => {
+        const ev = lastSpeechEvent;
+        if (!ev || ev === handledEvent.current) return;
+        handledEvent.current = ev;
+        if (phase !== "respond") return;
+
+        if (ev.event === "speech_start") {
+            spokeInRespond.current = true;
+        } else if (ev.event === "end_of_turn" && spokeInRespond.current && END_RESPONSE_ON_SILENCE) {
+            finishClip();
+        }
+    }, [lastSpeechEvent, phase, finishClip]);
 
     // ── Countdown timer — respond phase only ──────────────────────────────────
     useEffect(() => {
@@ -102,11 +147,7 @@ export function PlayerScreen({
             setTimeLeft(t => {
                 if (t <= 1) {
                     clearInterval(id);
-                    if (!endedRef.current) {
-                        endedRef.current = true;
-                        setEnded(true);
-                        onClipEnded(clipIdRef.current);
-                    }
+                    finishClip();
                     return 0;
                 }
                 return t - 1;
@@ -114,23 +155,20 @@ export function PlayerScreen({
         }, 1000);
 
         return () => clearInterval(id);
-    }, [phase, onClipEnded]);
+    }, [phase, finishClip]);
 
     // ── Phase transition — only called when video ends naturally ──────────────
     const handleVideoEnded = () => {
         if (phaseAdvanced.current) return;  // guard: advance only once per clip
         phaseAdvanced.current = true;
+        // Speech that is still going on when the video ends counts as a response.
+        spokeInRespond.current = speaking;
         setPhase("respond");
         setTimeLeft(responseDurationSeconds);
     };
 
     // ── Done button ───────────────────────────────────────────────────────────
-    const handleDone = () => {
-        if (endedRef.current) return;
-        endedRef.current = true;
-        setEnded(true);
-        onClipEnded(currentClipId);
-    };
+    const handleDone = () => finishClip();
 
     const videoUrl = clipMeta?.video_url ?? null;
     const showVideo = videoUrl !== null && !videoFailed;
@@ -249,13 +287,34 @@ export function PlayerScreen({
 
                             {/* Live transcription indicator */}
                             <div style={s.liveTranscriptBox}>
-                                <span style={s.sectionLabel}>Transcriptie (live)</span>
+                                <span style={s.sectionLabel}>
+                                    Transcriptie (live)
+                                    {speaking && (
+                                        <span
+                                            className="player-speaking-dot"
+                                            style={s.speakingDot}
+                                            title="Je spreekt"
+                                            aria-label="Je spreekt"
+                                        />
+                                    )}
+                                </span>
                                 <p style={s.liveTranscriptText}>
-                                    {liveTranscript
-                                        ? liveTranscript
+                                    {liveTranscript || partialTranscript
+                                        ? <>
+                                            {liveTranscript}
+                                            {liveTranscript && partialTranscript ? " " : ""}
+                                            {partialTranscript && (
+                                                <span style={s.partialText}>{partialTranscript}</span>
+                                            )}
+                                        </>
                                         : <span style={s.liveTranscriptEmpty}>Luisteren naar je stem…</span>
                                     }
                                 </p>
+                                {END_RESPONSE_ON_SILENCE && (
+                                    <p style={s.silenceHint}>
+                                        Uitgesproken? Na een paar seconden stilte gaan we automatisch verder.
+                                    </p>
+                                )}
                             </div>
                         </div>
                     )}
@@ -341,6 +400,14 @@ const PLAYER_RESPONSIVE_CSS = `
     grid-template-columns: 1fr 320px;
     min-height: 100vh;
     background: #0f172a;
+}
+@keyframes player-pulse {
+    0%, 100% { opacity: 1;   transform: scale(1); }
+    50%      { opacity: 0.4; transform: scale(0.7); }
+}
+.player-speaking-dot { animation: player-pulse 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+    .player-speaking-dot { animation: none; }
 }
 @media (max-width: 640px) {
     .player-root { grid-template-columns: 1fr; }
@@ -494,6 +561,23 @@ const s: Record<string, React.CSSProperties> = {
         lineHeight: 1.6,
         fontStyle: "italic",
         whiteSpace: "pre-wrap" as const,
+    },
+    partialText: {
+        color:     "#64748b",
+    },
+    speakingDot: {
+        display:       "inline-block",
+        width:         "7px",
+        height:        "7px",
+        borderRadius:  "50%",
+        background:    "#22c55e",
+        marginLeft:    "8px",
+        verticalAlign: "middle",
+    },
+    silenceHint: {
+        margin:   "8px 0 0",
+        fontSize: "11px",
+        color:    "#475569",
     },
     liveTranscriptEmpty: {
         color: "#334155",

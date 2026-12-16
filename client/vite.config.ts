@@ -29,9 +29,16 @@ const base = process.env["VITE_BASE_PATH"] ?? "/";
 console.log(`[build] HTTP base: ${process.env["VITE_APP_HTTP_URL"] ?? "http://localhost:3001 (default)"}`);
 console.log(`[build] WS base:   ${process.env["VITE_APP_WS_URL"]   ?? "ws://localhost:3001 (default)"}`);
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react()],
   base,
+
+  // __DEV_TOOLS__ decides whether the homepage shows the "Dev tools" tab.
+  // Always on for the dev server (devtools.html is served there anyway);
+  // for builds it follows VITE_DEV_TOOLS so the module is tree-shaken out.
+  define: {
+    __DEV_TOOLS__: JSON.stringify(command === "serve" || devToolsEnabled),
+  },
 
   build: {
     rollupOptions: {
@@ -66,4 +73,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

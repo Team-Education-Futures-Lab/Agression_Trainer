@@ -331,7 +331,9 @@ body is never trusted for routing.
 
 #### Transcription → App messages
 
-**Transcript — partial**
+**Transcript — provisional (partial)** — while the student is speaking, about
+every `PARTIAL_INTERVAL_MS`. `text` is the whole utterance so far and replaces
+the previous partial; no word timings. Never committed.
 ```json
 {
     "type": "transcript",
@@ -339,6 +341,24 @@ body is never trusted for routing.
     "text": "string",
     "window_seq": "integer",
     "is_final": false,
+    "is_partial": true,
+    "utterance_id": "integer",
+    "confidence": "float",
+    "words": []
+}
+```
+
+**Transcript — committed utterance** — after a pause of `UTTERANCE_SILENCE_MS`
+(or a forced cut of an over-long utterance).
+```json
+{
+    "type": "transcript",
+    "session_id": "string",
+    "text": "string",
+    "window_seq": "integer",
+    "is_final": false,
+    "is_partial": false,
+    "utterance_id": "integer",
     "confidence": "float",
     "words": [
         { "word": "string", "start": "float", "end": "float" }
@@ -346,7 +366,9 @@ body is never trusted for routing.
 }
 ```
 
-**Transcript — final**
+**Transcript — final** — once, after `POST /transcription/finalise`. Carries
+the utterance that was still in progress (if any; `utterance_id` 0 and empty
+`text` otherwise).
 ```json
 {
     "type": "transcript",
@@ -354,6 +376,8 @@ body is never trusted for routing.
     "text": "string",
     "window_seq": "integer",
     "is_final": true,
+    "is_partial": false,
+    "utterance_id": "integer",
     "confidence": "float",
     "words": [
         { "word": "string", "start": "float", "end": "float" }
@@ -363,14 +387,31 @@ body is never trusted for routing.
 
 `is_final` is a resolution signal, not a transcript carrier. The App container's
 `ClipSession` assembles the complete transcript by concatenating the `text`
-field from every received message (both partials and the final), and accumulates
-all `words` entries into a flat list across all messages for the clip.
-`is_final: true` signals that `ClipSession` should resolve — it does not mean
-the final message carries the full accumulated text or all words.
+field from every **committed** message (`is_partial` false, including the
+final), and accumulates their `words` into a flat list for the clip. Partials
+are relayed to the client for live feedback only. `is_final: true` signals that
+`ClipSession` should resolve; all committed utterances were sent before it.
+
+**Speech event**
+```json
+{
+    "type": "speech_event",
+    "session_id": "string",
+    "event": "speech_start | utterance_end | end_of_turn",
+    "t": "float  // seconds from clip start"
+}
+```
+
+- `speech_start` — sent as soon as speech is detected.
+- `utterance_end` — sent right after the committed transcript of that utterance.
+- `end_of_turn` — `TURN_SILENCE_MS` (default 3 s) of silence after speech;
+  once per silence, after any pending committed transcript.
+
+The App container relays these to the client as `speech_activity`.
 
 **`words` field notes:**
-- `start` and `end` are **session-level times** in seconds from clip start (reset to 0 on each `POST /transcription/reset`). The Transcription container converts from Whisper's window-relative timestamps to session-level times before emission.
-- `words` is an empty array when no speech was detected in the window, or when using the stub transcription pool.
+- `start` and `end` are **session-level times** in seconds from clip start (reset to 0 on each `POST /transcription/reset`). The Transcription container converts from Whisper's utterance-relative timestamps to session-level times before emission.
+- `words` is an empty array for partials, when no speech was recognised, or when using the stub transcription pool.
 - The App container accumulates word timings across all received messages for the clip and includes the full flat list in the `AnalysisWindow` dispatched to the Evaluation container. The Evaluation container uses these to compute `silence_ratio` and `speech_pace` from actual speech boundaries rather than approximating from total clip duration.
 
 ---
@@ -378,8 +419,9 @@ the final message carries the full accumulated text or all words.
 ### `POST /transcription/finalise/{session_id}`
 
 No request body. Called by the App container immediately before clip evaluation
-is dispatched. Asks the Transcription container to flush any in-flight audio
-and emit a final `Transcript` message (`is_final: true`).
+is dispatched. Asks the Transcription container to commit the utterance still
+in progress, wait for pending transcriptions and emit a final `Transcript`
+message (`is_final: true`).
 
 **Response 200**
 ```json
@@ -394,8 +436,8 @@ transcript has accumulated.
 
 ### `POST /transcription/reset/{session_id}`
 
-No request body. Called by the App container after each clip transition to clear
-the per-session PCM buffer, `window_seq` counter, and word timing state before
+No request body. Called by the App container after each clip transition to reset
+the per-session VAD state, utterance clock, `window_seq` counter and word timing state before
 the next clip begins. After reset, word timing offsets restart from 0.0 so that
 times in subsequent `words` arrays are always relative to the start of the new
 clip.

@@ -57,7 +57,7 @@ def client_and_service():
     mock_svc  = make_mock_service()
     mock_pool = make_mock_pool()
 
-    with patch.dict(os.environ, {"INTERNAL_API_KEY": API_KEY, "TRANSCRIPTION_POOL": "stub"}):
+    with patch.dict(os.environ, {"INTERNAL_API_KEY": API_KEY, "TRANSCRIPTION_POOL": "stub", "VAD_IMPL": "energy"}):
         with patch("main.TranscriptionService", return_value=mock_svc), \
              patch("main._make_pool",           return_value=mock_pool):
             from main import create_app
@@ -189,7 +189,8 @@ class TestWebSocket:
         client, svc, _ = client_and_service
         with client.websocket_connect("/ws/s1", headers=AUTH):
             pass  # exit context triggers disconnect
-        svc.close_session.assert_called_once_with("s1")
+        svc.close_session.assert_called_once()
+        assert svc.close_session.call_args.args[0] == "s1"
 
     def test_routes_audio_chunk_to_service(self, client_and_service):
         client, svc, _ = client_and_service

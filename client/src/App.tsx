@@ -149,7 +149,8 @@ export function App() {
     }, []);
 
     const {
-        state, sessionId, transcript, queuePos, clipScore,
+        state, sessionId, transcript, partialTranscript, speaking, lastSpeechEvent,
+        queuePos, clipScore,
         scenarios, clipCandidates, currentClipData,
         feedbackUnavailable, sessionHistory, isAdmin,
         connect, disconnect, selectScenario, preloadClip, sendClipEnded,
@@ -246,6 +247,9 @@ export function App() {
                 {/* Right column */}
                 <DataColumn
                     transcript={transcript}
+                    partialTranscript={partialTranscript}
+                    speaking={speaking}
+                    lastSpeechEvent={lastSpeechEvent}
                     currentClipData={currentClipData}
                     clipCandidates={clipCandidates}
                     lastClipSelected={lastClipSelected}

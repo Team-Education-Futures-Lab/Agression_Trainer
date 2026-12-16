@@ -24,7 +24,7 @@ export interface RawVideoFrame {
 }
 
 /**
- * Raw audio data produced by the capture pipeline for approximately 2 seconds
+ * Raw audio data produced by the capture pipeline for approximately 250 ms
  * of microphone input. Not yet stamped with a session_id.
  */
 export interface RawAudioChunk {

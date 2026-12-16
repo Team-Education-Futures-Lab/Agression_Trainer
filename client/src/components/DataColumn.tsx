@@ -6,11 +6,15 @@
 // =============================================================================
 
 import { useState } from "react";
-import type { ClipData, ServerMessage } from "@ar-training/shared";
+import type { ClipData, ServerMessage, SpeechActivity } from "@ar-training/shared";
 import type { SessionHistoryEntry, DebugEvalPayload } from "../hooks/useSession.ts";
 
 interface DataColumnProps {
     transcript:         string;
+    /** Provisional text of the utterance in progress (shown dimmed). */
+    partialTranscript:  string;
+    speaking:           boolean;
+    lastSpeechEvent:    SpeechActivity | null;
     currentClipData:    ClipData | null;
     clipCandidates:     import("@ar-training/shared").ClipCandidateData[];
     lastClipSelected:   Extract<ServerMessage, { type: "clip_selected" }> | null;
@@ -30,6 +34,9 @@ interface DataColumnProps {
 
 export function DataColumn({
                                transcript,
+                               partialTranscript,
+                               speaking,
+                               lastSpeechEvent,
                                currentClipData,
                                clipCandidates,
                                lastClipSelected,
@@ -80,8 +87,18 @@ export function DataColumn({
         <div style={st.col}>
             <CollapsiblePanel label="Live transcript" panelKey="transcript" open={openPanels["transcript"] ?? true} onToggle={toggle}>
                 <span style={st.transcriptText}>
-                    {transcript || <em style={{ opacity: 0.4 }}>waiting…</em>}
+                    {transcript || partialTranscript
+                        ? <>
+                            {transcript}
+                            {transcript && partialTranscript ? " " : ""}
+                            {partialTranscript && <em style={{ opacity: 0.5 }}>{partialTranscript}</em>}
+                        </>
+                        : <em style={{ opacity: 0.4 }}>waiting…</em>}
                 </span>
+                <div style={st.speechStatus}>
+                    {speaking ? "● speaking" : "○ silent"}
+                    {lastSpeechEvent && ` · last event: ${lastSpeechEvent.event} @ ${lastSpeechEvent.t.toFixed(2)}s`}
+                </div>
             </CollapsiblePanel>
 
             <CollapsiblePanel label="current clip_data" panelKey="clip_data" open={openPanels["clip_data"] ?? true} onToggle={toggle}>
@@ -569,6 +586,7 @@ function MetaCell({ label, value }: { label: string; value: string }) {
 const st: Record<string, React.CSSProperties> = {
     col:            { padding: "16px", overflowY: "auto" },
     transcriptText: { fontSize: "12px", whiteSpace: "pre-wrap", lineHeight: 1.5 },
+    speechStatus:   { marginTop: "6px", fontSize: "10px", color: "#64748b", fontFamily: "monospace" },
     candidateRow:   { display: "flex", alignItems: "center", gap: "10px", padding: "4px 0", borderBottom: "1px solid #2a2a2a" },
     mono:           { fontSize: "11px", color: "#888", minWidth: "120px", flexShrink: 0, fontFamily: "monospace" },
     dimText:        { fontSize: "11px", color: "#555" },

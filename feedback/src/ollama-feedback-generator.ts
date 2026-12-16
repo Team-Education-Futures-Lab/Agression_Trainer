@@ -27,6 +27,8 @@ interface OllamaRequest {
     prompt: string;
     stream: boolean;
     system: string;
+    /** Reasoning phase on/off for thinking-capable models — see OLLAMA_THINK. */
+    think:  boolean;
 }
 
 interface OllamaStreamChunk {
@@ -38,11 +40,13 @@ export class OllamaFeedbackGenerator implements FeedbackGeneratorInterface {
     private readonly ollamaHost: string;
     private readonly model:      string;
     private readonly timeoutMs:  number;
+    private readonly think:      boolean;
 
     constructor(cfg: FeedbackConfig) {
         this.ollamaHost = cfg.ollamaHost;
         this.model      = cfg.ollamaModel;
         this.timeoutMs  = cfg.ollamaTimeoutMs;
+        this.think      = cfg.ollamaThink;
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
@@ -61,6 +65,7 @@ export class OllamaFeedbackGenerator implements FeedbackGeneratorInterface {
             prompt: this._buildPrompt(req),
             stream: true,
             system: this._systemPrompt(req.language),
+            think:  this.think,
         };
 
         const controller = new AbortController();

@@ -257,10 +257,29 @@ origin — no cross-origin request is needed.
 {
   "type": "session_update",
   "session_id": "string",
-  "transcript": "string  // accumulated transcript for the current clip so far",
+  "transcript": "string  // accumulated committed transcript for the current clip so far",
+  "partial": "string     // provisional text of the utterance being spoken; \"\" when silent",
   "queue_position": null
 }
 ```
+
+`partial` updates about once per second while the student speaks and is
+cleared when the utterance's definitive text is appended to `transcript`.
+Show it after `transcript` (e.g. dimmed). It is never evaluated.
+
+**SpeechActivity** — voice-activity event for the current clip
+```json
+{
+  "type": "speech_activity",
+  "session_id": "string",
+  "event": "speech_start | utterance_end | end_of_turn",
+  "t": "float  // seconds from the start of the clip's audio"
+}
+```
+
+`end_of_turn` is sent after `TURN_SILENCE_MS` (Transcription container,
+default 3 s) of silence following speech. The demo client ends the response
+phase on it when the student spoke during that phase (`VITE_END_ON_SILENCE`).
 
 `queue_position` is always `null` in server-sent `SessionUpdate` messages.
 Queue position is communicated via `session_ready` (on promotion) and the

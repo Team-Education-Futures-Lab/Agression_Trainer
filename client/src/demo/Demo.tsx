@@ -81,6 +81,8 @@ export function Demo() {
 
     const {
         state, queuePos, scenarios, currentClipData, feedbackUnavailable, sessionHistory,
+        state, queuePos, scenarios, currentClipData, feedbackUnavailable,
+        transcript, partialTranscript, speaking, lastSpeechEvent,
         connect, disconnect, selectScenario, sendClipEnded,
     } = useSession(capture, { onMessage: handleMessage });
 

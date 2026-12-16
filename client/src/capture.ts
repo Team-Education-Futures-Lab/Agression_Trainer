@@ -6,7 +6,7 @@
 // via an AudioWorklet. Exposes two async-iterable streams:
 //
 //   frames()  — one RawVideoFrame per 30 fps tick
-//   audio()   — one RawAudioChunk per ~2-second audio buffer
+//   audio()   — one RawAudioChunk per ~250 ms audio buffer
 //
 // Lifecycle: call init() once at startup (loads MediaPipe models), then
 // start(videoEl) / stop() as needed. init() is safe to call before the user
@@ -34,6 +34,11 @@ const MEYDA_BUFFER_SIZE     = 512;   // must be a power of 2
 // processing and VideoFrame emission to 30 fps — half the server's 60 fps
 // rate limit — so a well-behaved client never triggers the server-side drop.
 const TARGET_FPS             = 30;
+
+// Audio is sent in short chunks so the Transcription service can detect the
+// start/end of speech and push provisional text quickly. Keep in sync with
+// CHUNK_DURATION_S in worklets/pcm-processor.ts.
+const AUDIO_CHUNK_SECONDS    = 0.25;
 const FRAME_INTERVAL_MS      = 1000 / TARGET_FPS;  // 33.33 ms
 
 // import.meta.env.BASE_URL is set by Vite from the `base` option in
@@ -314,7 +319,7 @@ export class CaptureSession {
         // ── AudioWorklet: PCM accumulation ────────────────────────────────
         // The worklet accumulates raw samples and posts them back to the main
         // thread in blocks. We reassemble them here rather than in the worklet
-        // so that the chunk boundary aligns with our 2-second target.
+        // so that the chunk boundary aligns with AUDIO_CHUNK_SECONDS.
         //
         // BASE_URL is prepended so this path resolves correctly whether the app
         // is served at / (local dev) or a subpath like /client/ (Traefik proxy).
@@ -330,8 +335,8 @@ export class CaptureSession {
             this.pcmBuffer.push(ev.data.samples);
             this.pcmSampleCount += ev.data.samples.length;
 
-            // Threshold is 2 seconds worth of samples at the native rate.
-            const threshold = TARGET_SAMPLE_RATE * 2 * (this.systemRate / TARGET_SAMPLE_RATE);
+            // Threshold is AUDIO_CHUNK_SECONDS worth of samples at the native rate.
+            const threshold = this.systemRate * AUDIO_CHUNK_SECONDS;
             if (this.pcmSampleCount >= threshold) {
                 this._flushAudioChunk();
             }
