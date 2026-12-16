@@ -84,6 +84,10 @@ function emitTranscript(
     })));
 }
 
+function emitRaw(ws: MockWebSocket, msg: Record<string, unknown>) {
+    ws.emit("message", Buffer.from(JSON.stringify({ session_id: "s1", window_seq: 1, confidence: 0.9, words: [], ...msg })));
+}
+
 // ─── Suite ────────────────────────────────────────────────────────────────────
 
 describe("ClipSession", () => {
@@ -426,6 +430,92 @@ describe("ClipSession", () => {
             ws.open();
 
             expect(ws.sent).toHaveLength(0);
+        });
+    });
+
+    // ── Partials and speech events ───────────────────────────────────────────
+
+    describe("partial transcripts", () => {
+        function setup() {
+            const ws       = new MockWebSocket();
+            const onUpdate = vi.fn();
+            const onSpeech = vi.fn();
+            const session  = new ClipSession(
+                "s1", makeClip(), TRANSCRIPTION_URL, AUTH_HEADER, makeWsFactory(ws),
+                1, onUpdate, "nl", 1, onSpeech,
+            );
+            ws.open();
+            return { ws, onUpdate, onSpeech, session };
+        }
+
+        it("relays a partial without committing it", async () => {
+            const { ws, onUpdate, session } = setup();
+            emitRaw(ws, { type: "transcript", text: "ik denk", is_final: false, is_partial: true, utterance_id: 1 });
+            expect(onUpdate).toHaveBeenLastCalledWith("s1", "", "ik denk");
+
+            session.flush();
+            emitRaw(ws, { type: "transcript", text: "", is_final: true, utterance_id: 0 });
+            const window = await session;
+            expect(window.transcript).toBe("");
+        });
+
+        it("a newer partial replaces the previous one", () => {
+            const { ws, onUpdate } = setup();
+            emitRaw(ws, { type: "transcript", text: "ik", is_final: false, is_partial: true, utterance_id: 1 });
+            emitRaw(ws, { type: "transcript", text: "ik denk dat", is_final: false, is_partial: true, utterance_id: 1 });
+            expect(onUpdate).toHaveBeenLastCalledWith("s1", "", "ik denk dat");
+        });
+
+        it("committed text clears the partial of the same utterance", () => {
+            const { ws, onUpdate } = setup();
+            emitRaw(ws, { type: "transcript", text: "ik denk", is_final: false, is_partial: true, utterance_id: 1 });
+            emitRaw(ws, { type: "transcript", text: "Ik denk het wel.", is_final: false, utterance_id: 1 });
+            expect(onUpdate).toHaveBeenLastCalledWith("s1", "Ik denk het wel.", "");
+        });
+
+        it("ignores a late partial for an already committed utterance", () => {
+            const { ws, onUpdate } = setup();
+            emitRaw(ws, { type: "transcript", text: "Klaar.", is_final: false, utterance_id: 1 });
+            onUpdate.mockClear();
+            emitRaw(ws, { type: "transcript", text: "kla", is_final: false, is_partial: true, utterance_id: 1 });
+            expect(onUpdate).not.toHaveBeenCalled();
+        });
+
+        it("shows committed text followed by the partial of the next utterance", () => {
+            const { ws, onUpdate } = setup();
+            emitRaw(ws, { type: "transcript", text: "Eerste zin.", is_final: false, utterance_id: 1 });
+            emitRaw(ws, { type: "transcript", text: "en dan", is_final: false, is_partial: true, utterance_id: 2 });
+            expect(onUpdate).toHaveBeenLastCalledWith("s1", "Eerste zin.", "en dan");
+        });
+
+        it("excludes partial text and words from the analysis window", async () => {
+            const { ws, session } = setup();
+            emitRaw(ws, { type: "transcript", text: "Hallo.", is_final: false, utterance_id: 1,
+                words: [{ word: "Hallo.", start: 0.1, end: 0.5 }] });
+            emitRaw(ws, { type: "transcript", text: "en nog", is_final: false, is_partial: true, utterance_id: 2 });
+            session.flush();
+            emitRaw(ws, { type: "transcript", text: "", is_final: true, utterance_id: 0 });
+            const window = await session;
+            expect(window.transcript).toBe("Hallo.");
+            expect(window.words).toHaveLength(1);
+        });
+
+        it("forwards speech events", () => {
+            const { ws, onSpeech, onUpdate } = setup();
+            emitRaw(ws, { type: "speech_event", event: "speech_start", t: 0.8 });
+            emitRaw(ws, { type: "speech_event", event: "end_of_turn", t: 5.6 });
+            expect(onSpeech).toHaveBeenNthCalledWith(1, "s1", "speech_start", 0.8);
+            expect(onSpeech).toHaveBeenNthCalledWith(2, "s1", "end_of_turn", 5.6);
+            expect(onUpdate).not.toHaveBeenCalled();
+        });
+
+        it("still accepts messages without utterance fields (older transcription service)", async () => {
+            const { ws, session, onUpdate } = setup();
+            emitTranscript(ws, "oud formaat", false);
+            expect(onUpdate).toHaveBeenLastCalledWith("s1", "oud formaat", "");
+            session.flush();
+            emitTranscript(ws, "", true);
+            expect((await session).transcript).toBe("oud formaat");
         });
     });
 

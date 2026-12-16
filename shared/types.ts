@@ -69,7 +69,7 @@ export interface VideoFrame {
 }
 
 /**
- * One chunk of audio data from the microphone, covering approximately 2 seconds.
+ * One chunk of audio data from the microphone, covering approximately 250 ms.
  *
  * Contains both raw PCM (for Whisper transcription server-side) and pre-computed
  * MFCCs (for the behaviour analyser). Sending both avoids duplicating the
@@ -166,8 +166,14 @@ export type ClientMessage = VideoFrame | AudioChunk | ClipEnded | RequestClip | 
 export interface SessionUpdate {
     type: "session_update";
     session_id: string;
-    /** Accumulated transcript for the current clip so far. */
+    /** Accumulated committed (definitive) transcript for the current clip so far. */
     transcript: string;
+    /**
+     * Provisional transcript of the utterance still being spoken, to show after
+     * `transcript` (e.g. greyed out). Empty when nobody is speaking. Never part
+     * of the evaluated transcript. Absent in client-constructed messages.
+     */
+    partial?: string;
     /** Always null when sent by the server. May be non-null in client-constructed messages. */
     queue_position: number | null;
 }
@@ -406,8 +412,27 @@ export interface ServerError {
     message: string;
 }
 
+/**
+ * Voice-activity event for the current clip, relayed from the Transcription
+ * container.
+ *
+ *   speech_start   — the student started an utterance
+ *   utterance_end  — the utterance ended (its definitive text was sent just
+ *                    before in a session_update)
+ *   end_of_turn    — TURN_SILENCE_MS (default 3 s) of silence after speech.
+ *                    The client decides whether to end the response phase.
+ */
+export interface SpeechActivity {
+    type: "speech_activity";
+    session_id: string;
+    event: "speech_start" | "utterance_end" | "end_of_turn";
+    /** Seconds since the start of the clip's audio. */
+    t: number;
+}
+
 export type ServerMessage =
     | SessionUpdate
+    | SpeechActivity
     | SessionReady
     | ScenariosListMessage
     | ClipData

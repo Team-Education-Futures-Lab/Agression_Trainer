@@ -34,9 +34,9 @@ class WordTiming:
     A single recognised word with its start and end time.
 
     In TranscriptSegment (internal), times are relative to the start of the
-    audio buffer passed to transcribe() — which is overlap_pcm + new_pcm.
-    The TranscriptionService converts these to session-level times (seconds
-    from clip start) by adding overlap_session_start before emission.
+    audio buffer passed to transcribe() — one utterance. The
+    TranscriptionService converts these to session-level times (seconds from
+    clip start) by adding the utterance's start time before emission.
 
     In TranscriptMessage (wire format), times are session-level (seconds from
     the start of the clip, i.e. from the last reset). These session-level
@@ -57,14 +57,11 @@ class TranscriptSegment:
     TranscriptionService before emission.
 
     `words` carries per-word timings relative to the start of the buffer
-    passed to transcribe() (which is overlap_pcm + new_pcm). The service
-    layer converts them to session-level times by adding overlap_session_start.
+    passed to transcribe() (one utterance). The service layer converts them to
+    session-level times by adding the utterance start time. Empty for
+    partial hypotheses.
 
-    `text` is the space-joined string of all returned words, ready to be
-    filtered and emitted by the service layer.
-
-    The pool returns all words without any filtering — duplicate filtering
-    is the responsibility of the service layer using emitted_until.
+    `text` is the space-joined string of all returned words.
     """
     text:       str
     confidence: float               # 0.0–1.0; stub always returns 1.0
@@ -77,17 +74,47 @@ class TranscriptMessage:
     Wire format for Transcript messages sent back to the App container.
     Serialised to JSON and sent over the session WebSocket.
 
-    `words` carries session-level word timings (seconds from clip start).
-    The App container accumulates these across all received messages and
-    includes them in the AnalysisWindow dispatched to the Evaluation container.
+    Three kinds:
+      - is_partial=True  — provisional hypothesis for the utterance still in
+        progress (`text` is the whole utterance so far, replacing any earlier
+        partial). For live UI feedback only; never committed.
+      - is_partial=False, is_final=False — the definitive text of one finished
+        utterance. Committed by the App container.
+      - is_final=True — sent once after finalise; carries the last utterance
+        (if any) and tells the App container the clip transcript is complete.
+
+    `words` carries session-level word timings (seconds from clip start) on
+    committed messages. The App container accumulates these and includes them
+    in the AnalysisWindow dispatched to the Evaluation container.
+    """
+    session_id:   str
+    text:         str
+    window_seq:   int           # Monotonically increasing per session
+    is_final:     bool
+    confidence:   float
+    words:        list[WordTiming] = field(default_factory=list)
+    is_partial:   bool = False
+    utterance_id: int  = 0      # 0 = no utterance (empty final)
+    type:         str  = "transcript"
+
+
+@dataclass
+class SpeechEventMessage:
+    """
+    Voice-activity event sent to the App container.
+
+      speech_start   — an utterance began
+      utterance_end  — an utterance ended; its committed transcript was sent
+                       just before this event
+      end_of_turn    — TURN_SILENCE_MS of silence after speech (once per
+                       silence). The client decides whether to act on it.
+
+    `t` is the clip-level time in seconds.
     """
     session_id: str
-    text:       str
-    window_seq: int             # Monotonically increasing per session
-    is_final:   bool
-    confidence: float
-    words:      list[WordTiming] = field(default_factory=list)
-    type:       str = "transcript"
+    event:      str
+    t:          float
+    type:       str = "speech_event"
 
 
 @dataclass
@@ -112,12 +139,10 @@ class TranscriptionPoolInterface(ABC):
     """
     Abstracts the Whisper worker pool.
 
-    The pool has a single responsibility: given a contiguous buffer of raw
-    s16le PCM bytes, transcribe the audio and return all recognised words
-    with their timestamps. No filtering is performed by the pool — duplicate
-    filtering via the emitted_until cutoff is handled entirely by the service
-    layer. All VAD accumulation, window management, and overlap state are
-    managed by the service layer.
+    The pool has a single responsibility: given one utterance of raw s16le PCM
+    bytes, transcribe it and return the recognised words with their
+    timestamps. Voice-activity detection and utterance segmentation are
+    handled by the service layer.
 
     Implementations:
       - StubTranscriptionPool  (stubs/stub_transcription_pool.py)
@@ -127,25 +152,22 @@ class TranscriptionPoolInterface(ABC):
     @abstractmethod
     async def transcribe(
         self,
-        pcm:         bytes,
-        sample_rate: int,
-        session_id:  str,
-        language:    str = "",
+        pcm:             bytes,
+        sample_rate:     int,
+        session_id:      str,
+        language:        str = "",
+        *,
+        partial:     bool = False,
     ) -> TranscriptSegment:
         """
-        Transcribe a contiguous buffer of s16le PCM audio.
+        Transcribe one utterance of s16le PCM audio.
 
         Returns a TranscriptSegment with text and word timings relative to
-        the start of the given PCM buffer (t=0). All words are returned
-        without any filtering.
+        the start of the given PCM buffer (t=0).
 
-        The service layer:
-          1. Prepends overlap_pcm to the new audio before calling this method.
-          2. Converts the returned word timestamps to session-level times by
-             adding entry.overlap_session_start.
-          3. Skips words whose session-level end time <= entry.emitted_until
-             (they are in the overlap region, already sent).
-          4. Emits the remaining words and updates entry.emitted_until.
+        partial=True requests a fast provisional hypothesis of an utterance
+        still in progress: latency matters more than accuracy, and no word
+        timings are needed.
         """
         ...
 

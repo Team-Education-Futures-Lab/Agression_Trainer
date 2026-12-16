@@ -186,6 +186,51 @@ describe("Coordinator", () => {
         });
     });
 
+    // ── Live transcript relay ─────────────────────────────────────────────────
+
+    describe("live transcript relay", () => {
+        function emit(ws: MockWebSocket, msg: Record<string, unknown>) {
+            ws.emit("message", Buffer.from(JSON.stringify({
+                session_id: "s1", window_seq: 1, confidence: 0.9, words: [], ...msg,
+            })));
+        }
+
+        it("sends session_update with committed transcript and partial", () => {
+            const ws     = new MockWebSocket();
+            const sendFn = vi.fn();
+            const { coord } = makeCoord(ws);
+            coord.registerSession("s1", makeClip("clip_01"), sendFn, "nl");
+            ws.emit("open");
+
+            emit(ws, { type: "transcript", text: "Rustig aan.", is_final: false, utterance_id: 1 });
+            emit(ws, { type: "transcript", text: "ik wil", is_final: false, is_partial: true, utterance_id: 2 });
+
+            expect(sendFn).toHaveBeenLastCalledWith({
+                type:           "session_update",
+                session_id:     "s1",
+                transcript:     "Rustig aan.",
+                partial:        "ik wil",
+                queue_position: null,
+            });
+        });
+
+        it("relays speech events as speech_activity", () => {
+            const ws     = new MockWebSocket();
+            const sendFn = vi.fn();
+            const { coord } = makeCoord(ws);
+            coord.registerSession("s1", makeClip("clip_01"), sendFn, "nl");
+
+            emit(ws, { type: "speech_event", event: "end_of_turn", t: 4.2 });
+
+            expect(sendFn).toHaveBeenCalledWith({
+                type:       "speech_activity",
+                session_id: "s1",
+                event:      "end_of_turn",
+                t:          4.2,
+            });
+        });
+    });
+
     // ── Frame and audio buffering ─────────────────────────────────────────────
 
     describe("frame stride", () => {

@@ -10,7 +10,7 @@ The client builds four separate entry points. Each is a self-contained React app
 
 | URL         | File            | Purpose                                                                                                                                                        |
 |-------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `/`         | `index.html`    | Debug harness — raw session controls for integration testing. Allows connecting as admin, watching frames and transcript arrive, and forcing clip transitions. |
+| `/`         | `index.html`    | Homepage with tabs: **Debug** (debug harness — raw session controls for integration testing), **Admin** (scenario builder) and **Dev tools** (only when devtools are enabled). The **Demo openen** button on the right opens `/demo.html` in a new window. Tab is kept in the URL hash (`#debug`, `#admin`, `#devtools`). |
 | `/demo`     | `demo.html`     | Student-facing session player. Two-phase flow per clip: watch the clip, then respond during a countdown. The entry point used in actual classroom sessions.    |
 | `/admin`    | `admin.html`    | Scenario Builder — upload and manage scenarios. Requires an admin login (JWT obtained via `POST /auth/login`).                                                 |
 | `/devtools` | `devtools.html` | Development-only database management UI. **Only compiled when `VITE_DEV_TOOLS=true` at build time.** Never deploy a build with this flag set.                  |
@@ -101,6 +101,8 @@ For local development, set them in `.env.local` (Vite reads this file automatica
 Copy `.env.local.example` to `.env.local` and adjust for your setup.
 
 `VITE_BASE_PATH` controls the URL prefix for all asset references in the built output (used when serving the client behind a Traefik strip-prefix). Also a build arg; defaults to `/`. See `vite.config.ts` for details.
+
+`VITE_END_ON_SILENCE` — build arg, default `true`. The demo ends the response phase automatically once the student has spoken and then stayed silent for `TURN_SILENCE_MS` (Transcription container, default 3 s). Set to `false` to rely only on the countdown and the "Klaar" button.
 
 `VITE_DEV_TOOLS` — when set to `true` at build time, the `/devtools` page is included in the build output. **Never set this in production builds.** The build log will emit a warning if this flag is active. See *Developer tools page* below.
 

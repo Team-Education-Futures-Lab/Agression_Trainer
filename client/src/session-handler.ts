@@ -32,20 +32,15 @@ import type {
 } from "@ar-training/shared";
 import type { CaptureSession } from "./capture.ts";
 import { WebSocketTransport } from "./transport.ts";
+import { APP_HTTP_URL, APP_WS_URL } from "./config.ts";
 import type { TransportInterface } from "./transport.ts";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-const HTTP_BASE = import.meta.env["VITE_APP_HTTP_URL"] as string | undefined
-    ?? "http://localhost:3001";
-
-// Derive the WebSocket base from the HTTP base so only one build arg is needed.
-// If VITE_APP_WS_URL is explicitly set it takes precedence; otherwise the
-// scheme is swapped mechanically: https:// → wss://, http:// → ws://.
-// This means VITE_APP_WS_URL never needs to be set in Dokploy Build Args —
-// setting VITE_APP_HTTP_URL alone is sufficient.
-const WS_BASE = import.meta.env["VITE_APP_WS_URL"] as string | undefined
-    ?? HTTP_BASE.replace(/^https:\/\//, "wss://").replace(/^http:\/\//, "ws://");
+// Endpoints live in config.ts so pages that don't need a session (e.g. the
+// admin Scenario Builder) can use them without pulling in this module.
+const HTTP_BASE = APP_HTTP_URL;
+const WS_BASE   = APP_WS_URL;
 
 // ─── Callbacks ────────────────────────────────────────────────────────────────
 
