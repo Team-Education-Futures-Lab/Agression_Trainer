@@ -130,6 +130,21 @@ export function injectGlobalStyles(): void {
         /* Loading variants (variants/): portrait scan line, pulsing lock core. */
         @keyframes at-scan { from { top: 0%; } to { top: 100%; } }
         @keyframes at-lockpulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+        /* Intake page (IntroScreen.tsx): the thumb comes down on the fingerprint slot (light
+           gathers under it), a flash at contact, and the print's ink spreads from the centre. */
+        @keyframes at-thumb {
+            0%   { opacity: 0;   transform: scale(1.7); }
+            40%  { opacity: 1;   transform: scale(1.02); }
+            52%  { opacity: 1;   transform: scale(0.95); }
+            64%  { opacity: 0.7; transform: scale(1); }
+            100% { opacity: 0;   transform: scale(1.3); }
+        }
+        @keyframes at-ink {
+            0%, 46% { opacity: 0;    -webkit-mask-size: 10% 10%;   mask-size: 10% 10%;   filter: blur(3px) brightness(2.2); transform: scale(1.06); }
+            58%     { opacity: 1;    -webkit-mask-size: 120% 120%; mask-size: 120% 120%; filter: blur(1px) brightness(1.8); transform: scale(1.01); }
+            100%    { opacity: 0.85; -webkit-mask-size: 260% 260%; mask-size: 260% 260%; filter: blur(0) brightness(1);     transform: scale(1); }
+        }
+        @keyframes at-press-flash { 0%, 44% { opacity: 0; } 50% { opacity: 0.45; } 100% { opacity: 0; } }
         /* Results: a grade block "powers on" with a short bright flash. */
         @keyframes at-block-in {
             0%   { opacity: 0; filter: brightness(1); }

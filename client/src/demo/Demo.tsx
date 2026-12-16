@@ -3,8 +3,9 @@
 //
 // Screen order:
 //   BootScreen            — "LOADING SYSTEM" (waits for capture.init → ready)
-//   HomeScreen            — intro + BEGIN SIMULATION → camera popup
-//     └ "Yes."            — capture.start() (camera prompt) → connect()
+//   IntroScreen           — employee intake: typed Company briefing, ID card,
+//                           camera ACCESS REQUEST (replaces the Home page; kept)
+//     └ "Yes."            — thumbprint sealed → capture.start() (camera prompt) → connect()
 //   RoundLoadingScreen    — connecting / evaluating between rounds (its bar
 //                           finishes at 100 % before the next screen shows)
 //   VideoScreen           — state "active", step "watch"   (pixel-face video)
@@ -32,7 +33,7 @@ import { useCapture } from "../hooks/useCapture.ts";
 import { useSession } from "../hooks/useSession.ts";
 import { Stage } from "./Stage.tsx";
 import { useStuckTimeout } from "./hooks.ts";
-import { HomeScreen } from "./screens/HomeScreen.tsx";
+import { IntroScreen } from "./screens/IntroScreen.tsx";
 import { VideoScreen } from "./screens/VideoScreen.tsx";
 import { RecordScreen } from "./screens/RecordScreen.tsx";
 import { ResultsScreen } from "./screens/ResultsScreen.tsx";
@@ -160,7 +161,7 @@ export function Demo() {
         }
 
         if (uiPhase === "home") {
-            return <HomeScreen onAccept={() => void handleAccept()} />;
+            return <IntroScreen onAccept={() => void handleAccept()} />;
         }
 
         // ── uiPhase === "session" ──

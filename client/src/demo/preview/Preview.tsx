@@ -6,7 +6,7 @@
 //   http://localhost:5173/demo.html?preview            → page index
 //   http://localhost:5173/demo.html?preview=<page>     → one page, e.g. ?preview=results
 //
-// The buttons on each page move through the flow (Home → popup → video →
+// The buttons on each page move through the flow (Intro → video →
 // record → … → results → details → Try Again). Press Esc to go back to the
 // index. Nothing here talks to the server; the real training flow (Demo.tsx)
 // is untouched. main.tsx only loads this file when running `npm run dev`, so
@@ -19,6 +19,7 @@ import type { ClipData } from "@ar-training/shared";
 import { C, FONT, injectGlobalStyles } from "../theme.ts";
 import { Stage } from "../Stage.tsx";
 import { HomeScreen } from "../screens/HomeScreen.tsx";
+import { IntroScreen } from "../screens/IntroScreen.tsx";
 import { VideoScreen } from "../screens/VideoScreen.tsx";
 import { RecordScreen } from "../screens/RecordScreen.tsx";
 import { ResultsScreen } from "../screens/ResultsScreen.tsx";
@@ -141,7 +142,13 @@ export function Preview() {
         case "":
             return <PreviewIndex />;
         case "boot":
-            screen = <BootScreen ready onDone={() => go("home")} />;
+            screen = <BootScreen ready onDone={() => go("intro")} />;
+            break;
+        case "intro":
+            screen = <IntroScreen key="intro" onAccept={() => go("video", { n: 1, level: FLOW_LEVELS[0] })} />;
+            break;
+        case "intro-request":
+            screen = <IntroScreen key="intro-request" skipBriefing onAccept={() => go("video", { n: 1, level: FLOW_LEVELS[0] })} />;
             break;
         case "home":
             screen = <HomeScreen key="home" onAccept={() => go("video", { n: 1, level: FLOW_LEVELS[0] })} />;
@@ -223,9 +230,11 @@ const GROUPS: { title: string; entries: Entry[] }[] = [
     {
         title: "START",
         entries: [
-            { label: "Loading sequence", page: "boot", note: "→ Home" },
-            { label: "Home", page: "home" },
-            { label: "Home + camera popup", page: "popup" },
+            { label: "Loading sequence", page: "boot", note: "→ Intro" },
+            { label: "Intro — employee intake", page: "intro", note: "replaces Home" },
+            { label: "Intro — access request", page: "intro-request", note: "briefing skipped" },
+            { label: "Home (old, unused)", page: "home" },
+            { label: "Home + camera popup (old, unused)", page: "popup" },
         ],
     },
     {
