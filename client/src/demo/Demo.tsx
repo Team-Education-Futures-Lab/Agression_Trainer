@@ -14,9 +14,10 @@
 //   ResultsScreen / DetailsScreen — results review; TRY AGAIN restarts everything
 //   StatusScreen          — queue position and errors
 //
-// Backend contract (unchanged): connect() → scenarios_list → the FIRST scenario
+// Backend contract: connect() → scenarios_list → the FIRST scenario
 // is selected automatically (no scenario-select page) → for every clip the
-// client sends clip_ended when the user submits → clip_selected / next clip →
+// client sends response_started / response_ended around each recording (camera
+// and microphone are only sent in between) and clip_ended when the user submits → clip_selected / next clip →
 // … → completed → feedback_token* → session_complete.
 //
 // Capture: the hidden <video> bound by capture.start() stays mounted for the
@@ -81,10 +82,8 @@ export function Demo() {
 
     const {
         state, queuePos, scenarios, currentClipData, feedbackUnavailable, sessionHistory,
-        state, queuePos, scenarios, currentClipData, feedbackUnavailable,
-        transcript, partialTranscript, speaking, lastSpeechEvent,
-        connect, disconnect, selectScenario, sendClipEnded,
-    } = useSession(capture, { onMessage: handleMessage });
+        connect, disconnect, selectScenario, startResponse, stopResponse, sendClipEnded,
+    } = useSession(capture, { onMessage: handleMessage, manualResponse: true });
 
     // ── Auto-select the first scenario (no scenario-select page) ──────────────
     useEffect(() => {
@@ -214,6 +213,8 @@ export function Demo() {
                     key={`record-${round}`}
                     stream={liveStream}
                     responseNumber={round + 1}
+                    onRecordingStart={startResponse}
+                    onRecordingStop={stopResponse}
                     onSubmit={() => sendClipEnded(currentClipData.clip_id)}
                 />;
             }

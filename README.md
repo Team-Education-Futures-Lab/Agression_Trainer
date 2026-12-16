@@ -1,7 +1,7 @@
 # Agression Trainer — AR De-escalation Training Platform
 
 A web-based de-escalation training platform for classroom use (MBO context). Students
-respond to branching video scenarios while the system captures their behaviour,
+respond to branching scenarios (a voice clip with an animated face) while the system captures their behaviour,
 transcribes their speech, scores their response, and generates coaching feedback at
 the end of each session.
 
@@ -27,7 +27,7 @@ Six containers, communicating only over HTTP and WebSocket. Full detail in
 
 Scoring is **not** a trained classifier: three signal-extraction stages (audio emotion,
 landmark features, transcript features) feed a deterministic weighted scorer driven by
-the rubric in each clip's `metadata.json`. The interface matches what a trained model
+each clip's rubric. The interface matches what a trained model
 would implement, so it can be swapped later without touching the rest of the system.
 
 Every AI component sits behind an interface with a **stub** implementation (default) so
@@ -43,12 +43,12 @@ app/            App container (session/auth/coordinator)
 transcription/  Whisper transcription container
 evaluation/     Behaviour analyser container (signal extraction + scorer)
 feedback/       Ollama debrief container
-client/         Browser client — 4 entry points: / (debug), /demo.html (student), /admin (scenario builder), /devtools.html (dev only)
+client/         Browser client — 4 entry points: / (debug), /demo (student), /admin (scenarios), /devtools.html (dev only)
 shared/         Shared TypeScript DTO types (file: dependency for app/feedback/client)
-scenarios/      One directory per scenario: metadata.json + .mp4 clips (video via Git LFS)
+scenarios/      Initial scenarios, imported once into an empty database (manage them in /admin)
 docs/           Architecture, API contract, schemas, lifecycle, auth, dev setup
 models/         Ollama model storage + ML model files (bind-mounted, not committed)
-data/           auth.db (SQLite), created on first startup, not committed
+data/           auth.db, scenarios.db (SQLite) and audio/ (voice clips), created on first startup, not committed — back up this folder
 docker-compose.yml        Local / single-server deployment
 dokploy-compose.yml       Dokploy deployment variant
 ```
@@ -86,28 +86,14 @@ cp feedback/.env.example      feedback/.env
 The example files already set `BEHAVIOUR_ANALYSER=stub`, `FEEDBACK_GENERATOR=stub`,
 and `TRANSCRIPTION_POOL=stub`, so no models and no Ollama are needed.
 
-### 3. Fetch the scenario videos (Git LFS)
-
-Clips are stored in Git LFS. Without them the App still boots, but the browser gets
-`404` on the `<video>` element and the demo flow cannot complete.
-
-```bash
-git lfs install
-git lfs pull
-```
-
-### 4. Start the stack
+### 3. Start the stack
 
 ```bash
 docker compose up --build app client transcription evaluation feedback
 ```
 
-- Client: `http://localhost:3000`  (student flow at `/demo.html`, scenario builder at `/admin`)
+- Client: `http://localhost:3000`  (student flow at `/demo`, scenario admin at `/admin`)
 
-> Only `/admin` has a pretty-URL rewrite in `client/nginx.conf`. `/demo` and
-> `/devtools` are served under their real filenames (`/demo.html`,
-> `/devtools.html`) — the extension-less URL falls through to the SPA
-> catch-all and serves the debug harness (`/`) instead.
 - App API: `http://localhost:3001`
 
 > The client image bakes in `http://localhost:3001` / `ws://localhost:3001` as the App
@@ -163,7 +149,7 @@ docker compose run --rm evaluation python -m pytest
 | [`docs/api_contract.md`](docs/api_contract.md)             | Client ↔ App HTTP + WebSocket wire format |
 | [`docs/admin_and_tooling_api.md`](docs/admin_and_tooling_api.md) | Operator endpoints + inter-container APIs |
 | [`docs/session_lifecycle.md`](docs/session_lifecycle.md)   | Session state machine |
-| [`docs/scenario_schema.md`](docs/scenario_schema.md)       | `metadata.json` schema + rubric signal vocabulary |
+| [`docs/scenario_schema.md`](docs/scenario_schema.md)       | Scenario fields + rubric signal vocabulary |
 | [`docs/auth.md`](docs/auth.md)                             | User accounts, JWTs, admin sessions |
 | [`docs/dev_setup.md`](docs/dev_setup.md)                   | Full setup + every environment variable |
 | [`docs/stub_guide.md`](docs/stub_guide.md)                 | Stub behaviour and how to swap in real implementations |

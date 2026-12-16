@@ -58,7 +58,12 @@ export interface AppConfig {
     evaluationUrls:     string[];
     transcriptionUrls:  string[];
     feedbackUrl:        string;
+    /** Directory with file-based scenarios, imported once into an empty database. */
     scenariosDir:       string;
+    /** SQLite file with the scenarios: `join(DATA_DIR, "scenarios.db")`. */
+    scenarioDbPath:     string;
+    /** Folder with the voice clips: `join(DATA_DIR, "audio")`. */
+    audioDir:           string;
     internalApiKey:     string;
     /**
      * Allowed CORS origin for HTTP endpoints.
@@ -129,6 +134,7 @@ export function loadConfig(): AppConfig {
     // DATA_DIR is required; dbPath is derived from it.
     const dataDir = requireEnv("DATA_DIR");
     const dbPath  = join(dataDir, "auth.db");
+    const scenarioDbPath = join(dataDir, "scenarios.db");
 
     // JWT_SECRET is required; warn if it's the placeholder.
     const jwtSecret = secretEnv("JWT_SECRET", "CHANGE_ME");
@@ -150,6 +156,8 @@ export function loadConfig(): AppConfig {
         transcriptionUrls,
         feedbackUrl:         requireEnv("FEEDBACK_URL"),
         scenariosDir:        requireEnv("SCENARIOS_DIR"),
+        scenarioDbPath,
+        audioDir:            join(dataDir, "audio"),
         internalApiKey,
         corsOrigin,
         feedbackTimeoutMs:   intEnv("FEEDBACK_TIMEOUT_MS",    150_000),

@@ -10,8 +10,9 @@ import fastifyJwt from "@fastify/jwt";
 import { loadConfig } from "./config.js";
 import { SessionManager } from "./session-manager.js";
 import { Coordinator } from "./coordinator.js";
-import { FileScenarioLoader, ScenarioExistsError } from "./scenario-loader.js";
-import type { RawScenario } from "./scenario-loader.js";
+import { ScenarioStore } from "./scenario-store.js";
+import { importScenarioFiles } from "./scenario-import.js";
+import { scenarioRoutes } from "./scenario-routes.js";
 import { FeedbackClient } from "./feedback-client.js";
 import { ClipController } from "./clip-controller.js";
 import { UserStore } from "./auth/user-store.js";
@@ -79,7 +80,9 @@ if (config.bootstrapAdminUsername && config.bootstrapAdminPassword) {
 
 const sessions      = new SessionManager(config.sessionManager);
 const coord         = new Coordinator(config.coordinator);
-const scenarios     = new FileScenarioLoader(config.scenariosDir);
+const scenarios     = new ScenarioStore(config.scenarioDbPath, config.audioDir);
+importScenarioFiles(scenarios, config.scenariosDir, msg => app.log.info(msg));
+scenarios.pruneUnusedAudio();
 const feedback      = new FeedbackClient(
     config.feedbackUrl,
     config.internalApiKey,
@@ -91,10 +94,12 @@ const controller    = new ClipController(sessions, coord, scenarios, feedback);
 // ── Fastify plugins ───────────────────────────────────────────────────────────
 
 await app.register(websocketPlugin);
-await app.register(cors, { origin: config.corsOrigin });
-await app.register(multipart, {
-    limits: { fileSize: 500 * 1024 * 1024 },
+await app.register(cors, {
+    origin:  config.corsOrigin,
+    // PUT and DELETE are not in the plugin's defaults; the admin panel needs them.
+    methods: ["GET", "HEAD", "POST", "PUT", "DELETE"],
 });
+await app.register(multipart);
 
 // ── Auth routes ───────────────────────────────────────────────────────────────
 
@@ -268,115 +273,13 @@ app.get<{ Params: { session_id: string } }>("/session/:session_id/queue", async 
 
 // ─── Scenario routes ──────────────────────────────────────────────────────────
 
-app.get<{ Params: { scenario_id: string } }>("/scenarios/:scenario_id/clips", async (req, reply) => {
-    const { scenario_id } = req.params;
-    const entryClipId = scenarios.getEntryClip(scenario_id);
-    if (entryClipId === null) {
-        return reply.code(404).send({ error: "scenario_not_found", message: `Scenario "${scenario_id}" not found.` });
-    }
-    return reply.code(200).send({
-        scenario_id,
-        entry_clip_id: entryClipId,
-        clips: scenarios.listClips(scenario_id),
-    });
-});
-
-/**
- * POST /scenarios
- *
- * Protected by admin JWT (primary) or ADMIN_API_KEY (backwards-compatible fallback).
- * The auth check happens before consuming the multipart body to prevent
- * unauthenticated requests from streaming large payloads.
- */
-app.post("/scenarios", async (req, reply) => {
-    const authHeader = req.headers["authorization"] ?? "";
-
-    // Primary: valid admin JWT.
-    const jwtPayload = authService.extractAndVerify(authHeader);
-    const jwtIsAdmin = jwtPayload?.role === "admin";
-
-    // Fallback: legacy ADMIN_API_KEY (for backwards-compatible tooling).
-    const legacyToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
-    const legacyIsAdmin = !jwtPayload && !!config.sessionManager.adminApiKey && legacyToken === config.sessionManager.adminApiKey;
-
-    if (!jwtIsAdmin && !legacyIsAdmin) {
-        // If ADMIN_API_KEY is unset and no JWT admin, treat as admin unavailable
-        // only when neither mechanism is configured at all.
-        if (!config.sessionManager.adminApiKey && !config.jwtSecret) {
-            return reply.code(501).send({
-                error:   "admin_unavailable",
-                message: "Admin key is not configured on this server.",
-            });
-        }
-        return reply.code(401).send({
-            error:   "unauthorized",
-            message: "Missing or invalid admin credentials.",
-        });
-    }
-
-    // Collect multipart parts.
-    let metadataJson: string | null = null;
-    const videoFiles = new Map<string, Buffer>();
-
-    try {
-        const parts = req.parts();
-        for await (const part of parts) {
-            if (part.type === "field" && part.fieldname === "metadata") {
-                metadataJson = part.value as string;
-            } else if (part.type === "file") {
-                const buf = await part.toBuffer();
-                videoFiles.set(part.fieldname, buf);
-            }
-        }
-    } catch (err) {
-        app.log.warn({ err }, "POST /scenarios: error reading multipart body");
-        return reply.code(400).send({
-            error:   "validation_error",
-            message: `Failed to read multipart body: ${String(err instanceof Error ? err.message : err)}`,
-        });
-    }
-
-    if (metadataJson === null) {
-        return reply.code(400).send({
-            error:   "validation_error",
-            message: "Missing required multipart field: metadata",
-        });
-    }
-
-    let raw: RawScenario;
-    try {
-        raw = JSON.parse(metadataJson) as RawScenario;
-    } catch {
-        return reply.code(400).send({
-            error:   "validation_error",
-            message: "The metadata field is not valid JSON.",
-        });
-    }
-
-    try {
-        await scenarios.registerScenario(raw, videoFiles);
-    } catch (err) {
-        if (err instanceof ScenarioExistsError) {
-            return reply.code(409).send({
-                error:   "scenario_exists",
-                message: err.message,
-            });
-        }
-        app.log.warn({ err }, "POST /scenarios: registerScenario failed");
-        return reply.code(400).send({
-            error:   "validation_error",
-            message: String(err instanceof Error ? err.message : err),
-        });
-    }
-
-    const clipCount = Object.keys(raw.clips).length;
-    app.log.info({ scenario_id: raw.scenario_id, clips: clipCount }, "scenario registered via upload");
-
-    return reply.code(201).send({
-        scenario_id:      raw.scenario_id,
-        clips_registered: clipCount,
-        message:          `Scenario "${raw.scenario_id}" registered with ${clipCount} clip(s).`,
-    });
+await app.register(scenarioRoutes, {
+    store:            scenarios,
+    // Admin JWT, or the legacy ADMIN_API_KEY for existing tooling.
+    isAdmin:          auth => authService.isAdmin(auth)
+        || sessions.isAdminToken(auth?.startsWith("Bearer ") ? auth.slice(7) : undefined),
+    transcriptionUrl: config.transcriptionUrls[0]!,
+    internalApiKey:   config.internalApiKey,
 });
 
 // ─── WebSocket handler ────────────────────────────────────────────────────────
@@ -495,6 +398,14 @@ app.get("/ws/:session_id", { websocket: true }, (socket, req) => {
             return;
         }
 
+        // Only while the clip is open: a late message must not touch a clip that is being evaluated.
+        if (msg.type === "response_started" || msg.type === "response_ended") {
+            if (sessions.getSession(session_id)?.state !== "ACTIVE") return;
+            if (msg.type === "response_started") coord.startResponse(session_id);
+            else coord.endResponse(session_id);
+            return;
+        }
+
         if (msg.type === "clip_ended") {
             controller.handleClipEnded(session_id, msg, sendFn).catch(err =>
                 app.log.error({ err, session_id }, "clip_ended handling failed")
@@ -527,8 +438,9 @@ app.get("/ws/:session_id", { websocket: true }, (socket, req) => {
         const current = sessions.getSession(session_id);
         if (!current) return;
 
-        const clip = scenarios.getClip(scenarioId, clipId);
-        if (!clip) {
+        const scenario = scenarios.getScenario(scenarioId);
+        const clip     = scenarios.getClip(scenarioId, clipId);
+        if (!scenario || !clip) {
             send({ type: "error", session_id, code: "clip_not_found",
                 message: `Clip "${clipId}" not found in scenario "${scenarioId}".` });
             return;
@@ -551,7 +463,7 @@ app.get("/ws/:session_id", { websocket: true }, (socket, req) => {
                         return;
                     }
                 } else {
-                    const entryClip = scenarios.getEntryClip(scenarioId);
+                    const entryClip = scenario.entry_clip;
                     if (!current.is_admin && clipId !== entryClip) {
                         send({ type: "error", session_id, code: "activate_not_permitted",
                             message: `Only the entry clip ("${entryClip}") may be activated to start a session.` });
@@ -559,10 +471,11 @@ app.get("/ws/:session_id", { websocket: true }, (socket, req) => {
                     }
                 }
 
-                sessions.setScenario(session_id, scenarioId);
-                sessions.setCoachingContext(session_id, scenarios.getCoachingContext(scenarioId));
-                sessions.setLearningObjectives(session_id, scenarios.getLearningObjectives(scenarioId));
-                sessions.setTargetAudience(session_id, scenarios.getTargetAudience(scenarioId));
+                // These three are no-ops once the scenario is bound, so they come first.
+                sessions.setCoachingContext(session_id, scenario.coaching_context);
+                sessions.setLearningObjectives(session_id, scenario.learning_objectives.length > 0 ? scenario.learning_objectives : null);
+                sessions.setTargetAudience(session_id, scenario.target_audience);
+                sessions.setScenario(session_id, scenarioId, scenario.language);
                 sessions.setCurrentClip(session_id, clipId);
 
                 coord.registerSession(session_id, clip, (m) => send(m), current.language);
@@ -575,8 +488,10 @@ app.get("/ws/:session_id", { websocket: true }, (socket, req) => {
             session_id,
             clip_id:           clip.clip_id,
             scenario_id:       clip.scenario_id,
-            video_url:         clip.video_url,
+            audio_url:         clip.audio_url,
+            aggression_level:  clip.aggression_level,
             transcript:        clip.transcript,
+            translation:       clip.translation,
             notable_features:  clip.notable_features,
             branch_conditions: clip.branch_conditions,
         });

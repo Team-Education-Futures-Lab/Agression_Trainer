@@ -91,6 +91,28 @@ class TestHealth:
         assert data["device"] == "cpu"
 
 
+# ─── POST /transcription/file ─────────────────────────────────────────────────
+
+class TestTranscribeFile:
+    def test_returns_401_without_auth(self, client_and_service):
+        client, _, _ = client_and_service
+        assert client.post("/transcription/file", content=b"x").status_code == 401
+
+    def test_returns_text_and_duration(self, client_and_service):
+        client, _, pool = client_and_service
+        pool.transcribe = AsyncMock(return_value=MagicMock(text="Hallo daar."))
+        with patch("main.decode_to_pcm", return_value=b"\x00\x00" * 24_000):
+            resp = client.post("/transcription/file?language=en", content=b"x", headers=AUTH)
+        assert resp.json() == {"text": "Hallo daar.", "duration_seconds": 1.5}
+        assert pool.transcribe.call_args.args[3] == "en"
+
+    def test_returns_422_for_unreadable_audio(self, client_and_service):
+        client, _, _ = client_and_service
+        with patch("main.decode_to_pcm", side_effect=ValueError("no audio")):
+            resp = client.post("/transcription/file", content=b"x", headers=AUTH)
+        assert resp.status_code == 422
+
+
 # ─── POST /transcription/finalise/{session_id} ────────────────────────────────
 
 class TestFinalise:

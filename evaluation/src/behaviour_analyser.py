@@ -148,7 +148,7 @@ def _phrase_list(sec: str, key: str, val: object) -> list[str]:
     return result
 
 
-def _load_analyser_config(path: Path) -> tuple[_SignalThresholds, _LexicalMarkers]:
+def _load_analyser_config(path: Path) -> tuple[_SignalThresholds, dict[str, _LexicalMarkers]]:
     if not path.exists():
         raise RuntimeError(
             f"BehaviourAnalyser tuning config not found: {path}\n"
@@ -232,23 +232,42 @@ def _load_analyser_config(path: Path) -> tuple[_SignalThresholds, _LexicalMarker
         appropriate_silence_max        = silence_max,
     )
 
-    sec = "lexical_markers"
-    if sec not in data:
-        raise RuntimeError(f"Missing required section [{sec}] in {path}")
-    lm = data[sec]
+    if not data.get("lexical_markers"):
+        raise RuntimeError(f"Missing required section [lexical_markers.<language>] in {path}")
 
-    def _get_lm(key: str) -> object:
-        if key not in lm:
-            raise RuntimeError(f"Missing required key [{sec}].{key} in {path}")
-        return lm[key]
-
-    markers = _LexicalMarkers(
-        empathy_phrases       = _phrase_list(sec, "empathy_phrases",       _get_lm("empathy_phrases")),
-        open_question_phrases = _phrase_list(sec, "open_question_phrases", _get_lm("open_question_phrases")),
-        validation_phrases    = _phrase_list(sec, "validation_phrases",    _get_lm("validation_phrases")),
-    )
+    markers: dict[str, _LexicalMarkers] = {}
+    for language, lm in data["lexical_markers"].items():
+        sec = f"lexical_markers.{language}"
+        if not isinstance(lm, dict):
+            raise RuntimeError(f"[lexical_markers] must be split per language, e.g. [lexical_markers.nl], in {path}")
+        for key in ("empathy_phrases", "open_question_phrases", "validation_phrases"):
+            if key not in lm:
+                raise RuntimeError(f"Missing required key [{sec}].{key} in {path}")
+        markers[language] = _LexicalMarkers(
+            empathy_phrases       = _phrase_list(sec, "empathy_phrases",       lm["empathy_phrases"]),
+            open_question_phrases = _phrase_list(sec, "open_question_phrases", lm["open_question_phrases"]),
+            validation_phrases    = _phrase_list(sec, "validation_phrases",    lm["validation_phrases"]),
+        )
 
     return thresholds, markers
+
+
+def _compile_lexical_patterns(
+    markers: dict[str, _LexicalMarkers],
+) -> dict[str, list[tuple[str, re.Pattern]]]:
+    """Per language: (signal name, whole-phrase pattern) for every configured phrase."""
+    return {
+        language: [
+            (signal, re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
+            for signal, phrases in (
+                ("empathy_phrase", lm.empathy_phrases),
+                ("open_question",  lm.open_question_phrases),
+                ("validation",     lm.validation_phrases),
+            )
+            for phrase in phrases
+        ]
+        for language, lm in markers.items()
+    }
 
 
 # ─── Stage intermediate result types ──────────────────────────────────────────
@@ -348,20 +367,7 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
         )
 
         # Stage C — lexical patterns compiled once at startup (no download).
-        self._lexical_patterns: list[tuple[str, re.Pattern]] = []
-        lm = self._lexical_config
-        for phrase in lm.empathy_phrases:
-            self._lexical_patterns.append(
-                ("empathy_phrase", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
-        for phrase in lm.open_question_phrases:
-            self._lexical_patterns.append(
-                ("open_question", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
-        for phrase in lm.validation_phrases:
-            self._lexical_patterns.append(
-                ("validation", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
+        self._lexical_patterns = _compile_lexical_patterns(self._lexical_config)
 
         # Sentiment pipeline — populated by warm_up(), None until then.
         self._sentiment_pipeline = None
@@ -370,7 +376,7 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
         logger.info(
             "BehaviourAnalyser initialised (opensmile + config loaded, "
             "%d lexical patterns compiled) — sentiment model download deferred to warm_up()",
-            len(self._lexical_patterns),
+            sum(len(p) for p in self._lexical_patterns.values()),
         )
 
     # ── Warm-up ───────────────────────────────────────────────────────────────
@@ -427,7 +433,8 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
         transcript_task = loop.run_in_executor(
             self._executor, self._stage_c,
             window.transcript, window.words,
-            window.clip_metadata.clip_duration_seconds,
+            window.response_duration_seconds or window.clip_metadata.clip_duration_seconds,
+            window.language,
         )
 
         audio_r, landmark_r, transcript_r = await asyncio.gather(
@@ -668,12 +675,13 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
         self,
         transcript:      str,
         words:           list[WordTiming],
-        clip_duration_s: float,
+        duration_s:      float,   # length of the recorded response
+        language:        str = "nl",
     ) -> _TranscriptResult:
         if words:
             speech_duration  = sum(max(0.0, w.end - w.start) for w in words)
-            silence_duration = max(0.0, clip_duration_s - speech_duration)
-            silence_ratio    = float(np.clip(silence_duration / clip_duration_s, 0.0, 1.0))
+            silence_duration = max(0.0, duration_s - speech_duration)
+            silence_ratio    = float(np.clip(silence_duration / duration_s, 0.0, 1.0))
             syllable_count   = sum(_count_syllables_nl(w.word) for w in words)
             speech_pace      = float(syllable_count / speech_duration) if speech_duration > 0 else 0.0
             word_count       = len(words)
@@ -681,17 +689,17 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
             speech_duration = silence_duration = 0.0
             if transcript.strip():
                 syllable_count = _count_syllables_nl(transcript)
-                speech_pace    = float(syllable_count / clip_duration_s) if clip_duration_s > 0 else 0.0
+                speech_pace    = float(syllable_count / duration_s) if duration_s > 0 else 0.0
                 silence_ratio  = 0.0
             else:
                 syllable_count = 0
                 speech_pace    = 0.0
                 silence_ratio  = 1.0
-                silence_duration = clip_duration_s
+                silence_duration = duration_s
             word_count = len(transcript.split()) if transcript.strip() else 0
 
         detected_categories: set[str] = set()
-        for category, pattern in self._lexical_patterns:
+        for category, pattern in self._lexical_patterns.get(language, []):
             if pattern.search(transcript):
                 detected_categories.add(category)
         lexical_markers = sorted(detected_categories)
@@ -866,7 +874,6 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
 
     def debug_config(self) -> dict:
         t  = self._thresholds
-        lm = self._lexical_config
         return {
             "signal_thresholds": {
                 "vocal_tension_high":       t.raised_voice_tension_threshold,
@@ -884,9 +891,12 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
                 "hands_detected_min_ratio": _MIN_HAND_DETECTION_RATIO,
             },
             "lexical_marker_phrases": {
-                "empathy_acknowledgements": lm.empathy_phrases,
-                "validation_phrases":       lm.validation_phrases,
-                "open_question_patterns":   lm.open_question_phrases,
+                language: {
+                    "empathy_acknowledgements": lm.empathy_phrases,
+                    "validation_phrases":       lm.validation_phrases,
+                    "open_question_patterns":   lm.open_question_phrases,
+                }
+                for language, lm in self._lexical_config.items()
             },
         }
 

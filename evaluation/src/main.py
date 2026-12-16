@@ -136,6 +136,8 @@ class AnalysisWindowModel(BaseModel):
     mfccs:         list[list[float]]
     transcript:    str
     words:         list[WordTimingModel] = []
+    response_duration_seconds: float = 0.0
+    language:      str = "nl"
     clip_metadata: ClipMetadataModel
 
 
@@ -191,6 +193,8 @@ def _to_analysis_window(m: AnalysisWindowModel) -> AnalysisWindow:
         transcript    = m.transcript,
         words         = [WordTiming(word=w.word, start=w.start, end=w.end) for w in m.words],
         clip_metadata = _to_clip_metadata(m.clip_metadata),
+        response_duration_seconds = m.response_duration_seconds,
+        language      = m.language,
     )
 
 

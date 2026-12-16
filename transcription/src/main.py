@@ -16,6 +16,7 @@ import uvicorn
 from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
+from audio_file import SAMPLE_RATE, decode_to_pcm
 from auth import make_verify_token, ws_verify_token
 from config import load_config, TranscriptionConfig
 from interfaces import HealthStatus, WorkerStatus, TranscriptionPoolInterface
@@ -184,6 +185,31 @@ def create_app() -> FastAPI:
         """
         svc.reset_session(session_id)
         return {"session_id": session_id, "status": "reset"}
+
+    @app.post(
+        "/transcription/file",
+        dependencies=[Depends(verify_token)],
+    )
+    async def transcribe_file(request: Request, language: str = ""):
+        """
+        Transcribe a complete audio file (request body = the raw file bytes, any
+        format ffmpeg can read). Used by the App container when an admin uploads
+        a scenario voice clip. Returns 422 when the file is not readable audio.
+        """
+        body = await request.body()
+        try:
+            pcm = await asyncio.to_thread(decode_to_pcm, body)
+        except Exception as exc:
+            logger.warning("uploaded file could not be decoded: %s", exc)
+            return JSONResponse(status_code=422, content={"error": "invalid_audio"})
+
+        segment = await pool.transcribe(
+            pcm, SAMPLE_RATE, "file-upload", language or cfg.whisper_language,
+        )
+        return {
+            "text":             segment.text,
+            "duration_seconds": round(len(pcm) / 2 / SAMPLE_RATE, 2),   # s16 = 2 bytes
+        }
 
     @app.get("/transcription/health")
     async def health():

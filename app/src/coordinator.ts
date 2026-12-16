@@ -32,6 +32,7 @@ export interface EvalDebugPayload {
 
 interface SessionState {
     clipSession:    ClipSession;
+    clip:           ClipMetadata;
     sendFn:         SendFn;
     sequence:       number;
     lastResult:     BehaviourResult | null;
@@ -68,8 +69,7 @@ export class Coordinator {
      * Registers a new session and opens the first ClipSession to the
      * Transcription service.
      *
-     * language is the ISO 639-1 code from SessionContext (set at session
-     * creation via POST /session/create). It is forwarded to the Transcription
+     * language is the scenario's ISO 639-1 code. It is forwarded to the Transcription
      * container via the WebSocket URL query parameter so Whisper uses the
      * correct language for this session.
      */
@@ -83,6 +83,7 @@ export class Coordinator {
         const clipSession = this.makeClipSession(sessionId, clip, sequence, sendFn, language);
         this.sessions.set(sessionId, {
             clipSession,
+            clip,
             sendFn,
             sequence,
             lastResult:     null,
@@ -108,6 +109,29 @@ export class Coordinator {
 
     onAudio(sessionId: string, chunk: AudioChunk): void {
         this.sessions.get(sessionId)?.clipSession.onAudio(sessionId, chunk);
+    }
+
+    /**
+     * The trainee starts (or restarts) recording: drops everything captured for
+     * the current clip by opening a fresh ClipSession. Its new connection starts
+     * with clean transcription state, so no reset request is needed.
+     */
+    startResponse(sessionId: string): void {
+        const state = this.sessions.get(sessionId);
+        if (!state) return;
+        state.clipSession.close();
+        state.clipSession = this.makeClipSession(
+            sessionId, state.clip, state.sequence, state.sendFn, state.language,
+        );
+    }
+
+    /**
+     * The trainee stopped recording. Finalising now rather than on clip_ended
+     * matters: Transcription drops a connection that is silent for 30 s, which
+     * would lose the answer of a trainee who reviews it for longer than that.
+     */
+    endResponse(sessionId: string): void {
+        this.sessions.get(sessionId)?.clipSession.flush();
     }
 
     /**
@@ -161,6 +185,7 @@ export class Coordinator {
         state.sequence++;
 
         if (nextClip !== null) {
+            state.clip        = nextClip;
             state.clipSession = this.makeClipSession(
                 sessionId,
                 nextClip,

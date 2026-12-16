@@ -91,7 +91,7 @@ transcript segment arrives.
 ---
 
 ### `PAUSED`
-A clip has finished playing. The App container:
+The trainee has submitted the response to a clip. The App container:
 
 1. Transitions ACTIVE → PAUSED immediately on receiving `clip_ended`
 2. Sends `clip_candidates` immediately — full clip data for every distinct

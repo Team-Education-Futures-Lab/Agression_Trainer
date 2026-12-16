@@ -95,7 +95,7 @@ No request body. No authentication required.
 
 ### `GET /scenarios/{scenario_id}/clips`
 
-Returns all clips defined in a scenario, in metadata.json definition order,
+Returns all clips defined in a scenario, in authored order,
 together with the entry clip ID. Intended for debugging and tooling.
 
 No authentication required.
@@ -109,7 +109,8 @@ No authentication required.
         {
             "clip_id": "string",
             "scenario_id": "string",
-            "video_url": "string",
+            "audio_url": "string | null",
+            "aggression_level": "1 | 2 | 3 | 4",
             "transcript": "string",
             "clip_duration_seconds": "float",
             "notable_features": ["string"],
@@ -147,102 +148,46 @@ No authentication required.
 
 ---
 
-### `POST /scenarios`
+### Scenario management
 
-Registers a new scenario by uploading its metadata and video files directly to
-the server. The scenario becomes immediately available for sessions without
-restarting the App container.
+Used by the admin panel (`/admin`). All routes need `Authorization: Bearer <token>`
+with an admin JWT (see `auth.md`) or the legacy `ADMIN_API_KEY`; otherwise `401`.
+Bodies are JSON in the shape of `Scenario` in `shared/types.ts`, described in
+`scenario_schema.md`.
 
-**Authentication:** `Authorization: Bearer <token>`, where `<token>` is either:
+| Method and path | Result |
+|---|---|
+| `GET /scenarios` | `200` overview (`ScenarioListItem[]`), the demo's scenario first |
+| `GET /scenarios/{id}` | `200` full scenario, `404` |
+| `POST /scenarios` | `201` created, `400` invalid, `409` id already exists |
+| `PUT /scenarios/{id}` | `200` replaced, `400` invalid, `404` |
+| `DELETE /scenarios/{id}` | `204`, `404` |
+| `POST /scenarios/{id}/activate` | `204`; `/demo` now plays this scenario. `404` |
 
-- A valid JWT with `role: "admin"`, obtained from `POST /auth/login` (primary mechanism). See `auth.md`.
-- The raw `ADMIN_API_KEY` value (legacy fallback, retained for backwards compatibility with tooling that predates JWT auth). This path works only when `ADMIN_API_KEY` is configured in the server environment.
+A `400` carries every problem at once:
 
-The header is validated before any request body is read to prevent unauthenticated requests from streaming large payloads. Returns `401` if the token is absent or invalid under both mechanisms.
-
-**Overwrite is not supported.** If a scenario with the same `scenario_id` already
-exists, the upload is rejected with `409`. Delete the existing scenario directory
-from `SCENARIOS_DIR` on the host and restart the App container before uploading
-a replacement.
-
-**Request** — `multipart/form-data`
-
-| Part name        | Type       | Description                                                                                                                                   |
-|------------------|------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| `metadata`       | text field | The full scenario metadata as a JSON string, matching the schema in `scenario_schema.md`. Must be present; order among parts does not matter. |
-| `<filename>.mp4` | file part  | One binary file part per clip. Each part's **field name** must exactly match the `file` value declared for that clip in the metadata.         |
-
-All declared clip files must be present as parts. Extra file parts (not declared
-in the metadata) are ignored. The metadata `scenario_id` and all clip `file`
-values are validated for path traversal characters before any file is written.
-
-**Response 201 — scenario registered**
 ```json
-{
-    "scenario_id": "string",
-    "clips_registered": "integer",
-    "message": "string"
-}
+{ "error": "validation_error", "message": "string", "details": ["Title is required."] }
 ```
 
-**Response 400 — validation failure**
+### `POST /audio?language=nl`
+
+Uploads one voice clip (`multipart/form-data`, one file part, max 50 MB) and
+transcribes it. Same authentication as above. The file must be mp3, m4a, wav or ogg. It is
+stored in `$DATA_DIR/audio`; put the returned `audio_file` in a clip to use it; audio that no scenario uses is deleted at the first App start
+more than a day after the upload.
+
 ```json
-{
-    "error": "validation_error",
-    "message": "string  // human-readable description of what failed"
-}
+{ "audio_file": "string", "transcript": "string | null", "duration_seconds": "float | null" }
 ```
 
-Common causes: missing required metadata fields, `entry_clip` not found in
-`clips`, `branch_conditions` referencing an unknown clip, a declared clip `file`
-with no corresponding upload part, or a disk write failure (read-only mount,
-full disk).
+`transcript` and `duration_seconds` are null when the Transcription container
+could not be reached; the audio is stored anyway. `400` if the file is not
+readable audio, `413` if it is too large.
 
-**Response 409 — scenario already exists**
-```json
-{
-    "error": "scenario_exists",
-    "message": "string  // 'Scenario \"{id}\" already exists. Delete it before uploading a new version.'"
-}
-```
+### `GET /audio/{file}`
 
-**Response 401 — missing or invalid credentials**
-```json
-{
-    "error": "unauthorized",
-    "message": "string"
-}
-```
-
-**Example — curl with JWT**
-```bash
-# 1. Obtain a JWT
-TOKEN=$(curl -s -X POST http://localhost:3001/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"yourpassword"}' \
-  | jq -r .token)
-
-# 2. Upload the scenario
-curl -X POST http://localhost:3001/scenarios \
-  -H "Authorization: Bearer $TOKEN" \
-  -F "metadata=<scenario_03/metadata.json;type=application/json" \
-  -F "clip_01_intro.mp4=@scenario_03/clip_01_intro.mp4" \
-  -F "clip_02_calm.mp4=@scenario_03/clip_02_calm.mp4"
-```
-
-**Example — curl with legacy ADMIN_API_KEY**
-```bash
-curl -X POST http://localhost:3001/scenarios \
-  -H "Authorization: Bearer <ADMIN_API_KEY>" \
-  -F "metadata=<scenario_03/metadata.json;type=application/json" \
-  -F "clip_01_intro.mp4=@scenario_03/clip_01_intro.mp4"
-```
-
-**Durability:** metadata and video files are written to `SCENARIOS_DIR` on the
-host bind mount before the in-memory index is updated. A successful `201`
-response guarantees the files are on disk and will survive a container restart.
-If the disk write fails partway through, any partially-written directory is
-cleaned up and the in-memory index is left unchanged.
+The voice clip itself. Public, cacheable, supports range requests.
 
 ---
 
@@ -412,7 +357,7 @@ The App container relays these to the client as `speech_activity`.
 **`words` field notes:**
 - `start` and `end` are **session-level times** in seconds from clip start (reset to 0 on each `POST /transcription/reset`). The Transcription container converts from Whisper's utterance-relative timestamps to session-level times before emission.
 - `words` is an empty array for partials, when no speech was recognised, or when using the stub transcription pool.
-- The App container accumulates word timings across all received messages for the clip and includes the full flat list in the `AnalysisWindow` dispatched to the Evaluation container. The Evaluation container uses these to compute `silence_ratio` and `speech_pace` from actual speech boundaries rather than approximating from total clip duration.
+- The App container accumulates word timings across all received messages for the clip and includes the full flat list in the `AnalysisWindow` dispatched to the Evaluation container. The Evaluation container uses these to compute `silence_ratio` and `speech_pace` from actual speech boundaries rather than approximating from the total response duration.
 
 ---
 
@@ -446,6 +391,16 @@ clip.
 ```json
 { "session_id": "string", "status": "reset" }
 ```
+
+---
+
+### `POST /transcription/file?language=nl`
+
+Transcribes one complete audio file. The request body is the raw file (any
+format ffmpeg reads). Used for voice clips uploaded in the admin panel.
+
+**Response 200** — `{ "text": "string", "duration_seconds": "float" }`
+**Response 422** — the body is not readable audio
 
 ---
 
@@ -490,6 +445,8 @@ Same shared secret scheme as Transcription — all requests carry
     "frames": [ "VideoFrame  // same shape as WebSocket VideoFrame message" ],
     "mfccs": [["float"]],
     "transcript": "string  // complete transcript of the student's response for this clip",
+    "response_duration_seconds": "float",
+    "language": "string  // scenario language, 'nl' or 'en'",
     "words": [
         {
             "word": "string",
@@ -500,9 +457,9 @@ Same shared secret scheme as Transcription — all requests carry
     "clip_metadata": {
         "clip_id": "string",
         "scenario_id": "string",
-        "video_url": "string  // included in the payload but ignored by Evaluation",
+        "audio_url": "string | null  // included in the payload but ignored by Evaluation",
         "transcript": "string  // actor's clip transcript",
-        "clip_duration_seconds": "float  // expected clip duration; used to normalise rate-based signals",
+        "clip_duration_seconds": "float  // duration of the voice clip; fallback when response_duration_seconds is 0",
         "notable_features": ["string  // actor behaviour signals"],
         "scoring_mode": "string  // 'rubric' or 'threshold'",
         "de_escalation_rubric": [
@@ -533,9 +490,13 @@ Same shared secret scheme as Transcription — all requests carry
 assembled by the App container from all `TranscriptMessage.words` arrays received
 during the clip. It is an empty array when the stub transcription pool is in use
 or when no speech was detected. The Evaluation container uses word boundaries to
-compute `silence_ratio` (fraction of `clip_duration_seconds` with no speech) and
+compute `silence_ratio` (fraction of `response_duration_seconds` with no speech) and
 `speech_pace` (syllables per second of actual speech time). When `words` is empty
-both signals fall back to clip-duration-based approximations.
+both signals fall back to approximations based on the response duration.
+
+`response_duration_seconds` is the length of the recorded response, derived from
+the audio received. `language` is the scenario's language and selects the phrase
+lists in `evaluation_config.toml`.
 
 Fields `clip_learning_objectives`, `ideal_response`, and `response_warnings` are
 not forwarded to the Evaluation container — they are Feedback-only.
@@ -555,8 +516,8 @@ not forwarded to the Evaluation container — they are Feedback-only.
         "open_gesture_ratio": "float | null  // fraction of hand-detected frames with open-hand configuration; null if hands detected in fewer than 50% of frames",
         "head_nod_frequency": "float  // frequency of vertical head oscillation in Hz, from face landmark Y-coordinates",
         "facing_ratio": "float  // fraction of frames where the student is estimated to be facing the camera, based on left/right face mesh symmetry",
-        "silence_ratio": "float  // fraction of clip_duration_seconds where no student speech was detected; computed from word timings when available",
-        "lexical_markers": ["string  // matched Dutch empathy/validation/open-question phrases from the transcript"],
+        "silence_ratio": "float  // fraction of response_duration_seconds where no student speech was detected; computed from word timings when available",
+        "lexical_markers": ["string  // matched categories: empathy_phrase, validation, open_question"],
         "response_tone": "string  // 'positive', 'neutral', or 'negative'",
         "notable_signals": ["string  // e.g. 'stub_mode', 'no_hands_detected', 'critical_failure:raised_voice'"]
     }
@@ -567,9 +528,9 @@ not forwarded to the Evaluation container — they are Feedback-only.
 
 - `dominant_emotion` is derived from the audio emotion classifier (Stage A), not facial expression recognition. Values: `calm`, `anxious`, `frustrated`, `neutral`, `distressed`.
 - `open_gesture_ratio` is `null` (not `0`) when hands were not detected for the majority of the clip, to distinguish a genuinely closed-hand student from one whose hands were off-camera.
-- `lexical_markers` is an empty array when no Dutch de-escalation phrases were detected.
+- `lexical_markers` is an empty array when no de-escalation phrases in the scenario's language were detected.
 - `facing_ratio` is derived from the horizontal symmetry of left/right face mesh landmarks, not from body pose or shoulder detection. The client capture pipeline uses MediaPipe face mesh (478 face-only landmarks) and does not include body pose landmarks.
-- `speech_pace` and `silence_ratio` are computed from word-level timings when `words` is non-empty. When `words` is empty (stub pool or no speech), `speech_pace` falls back to syllable count divided by `clip_duration_seconds`, and `silence_ratio` falls back to `0.0` if the transcript is non-empty or `1.0` if empty.
+- `speech_pace` and `silence_ratio` are computed from word-level timings when `words` is non-empty. When `words` is empty (stub pool or no speech), `speech_pace` falls back to syllable count divided by `response_duration_seconds`, and `silence_ratio` falls back to `0.0` if the transcript is non-empty or `1.0` if empty.
 - `escalation_score` is the result after `score_range` clamping. The pre-clamp raw score is not returned.
 - When a `critical_failure` signal is detected, the triggering signal name is appended to `notable_signals` in the form `"critical_failure:<signal_name>"` for traceability.
 - `confidence` is reduced when rubric signals could not be measured (e.g. hands off-camera, empty transcript).

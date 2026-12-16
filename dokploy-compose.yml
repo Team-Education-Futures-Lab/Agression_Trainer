@@ -19,7 +19,8 @@
 # client and app use expose: only — bind them to domains in the Dokploy UI.
 #
 # scenarios/ is a bind mount into the Dokploy working directory (the repo root).
-# It is read-only in all containers — scenario content is managed via Git.
+# It is only imported once, into an empty database. After that, scenarios are
+# managed in the admin panel and live in the app_data volume (back it up).
 
 services:
 
@@ -32,8 +33,6 @@ services:
         VITE_APP_HTTP_URL: ${VITE_APP_HTTP_URL}
         VITE_APP_WS_URL: ${VITE_APP_WS_URL}
         VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
-    volumes:
-      - ./scenarios:/usr/share/nginx/html/scenarios:ro
     expose:
       - "80"
     restart: unless-stopped

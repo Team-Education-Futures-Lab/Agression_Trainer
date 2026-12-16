@@ -38,7 +38,7 @@ const TABS: TabDef[] = [
     ...(DevTools ? [{ id: "devtools" as const, label: "Dev tools", Component: DevTools }] : []),
 ];
 
-const DEMO_URL = `${import.meta.env.BASE_URL}demo.html`;
+const DEMO_URL = `${import.meta.env.BASE_URL}demo`;
 
 function tabFromHash(): TabId {
     const h = window.location.hash.replace(/^#/, "");

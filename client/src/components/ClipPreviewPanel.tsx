@@ -1,16 +1,16 @@
 // =============================================================================
 // ClipPreviewPanel
 //
-// Left-column clip preview: video player + metadata for the currently active
+// Left-column clip preview: audio player + metadata for the currently active
 // clip (or any historical clip selected via the turn selector).
 //
-// Lives in the left column so developers can cross-reference the actor video
+// Lives in the left column so developers can cross-reference the actor audio
 // against the eval debug data in the right column simultaneously.
 // =============================================================================
 
-import { useState } from "react";
 import type { ClipData } from "@ar-training/shared";
 import type { SessionHistoryEntry } from "../hooks/useSession.ts";
+import { clipAudioUrl } from "../config.ts";
 
 interface ClipPreviewPanelProps {
     currentClipData: ClipData | null;
@@ -26,16 +26,12 @@ export function ClipPreviewPanel({
                                      watchingTurn,
                                      onWatchTurn,
                                  }: ClipPreviewPanelProps) {
-    const [videoError, setVideoError] = useState(false);
-
     // Determine which clip to show: historical selection or current active clip.
     const historicalEntry = watchingTurn !== null
         ? sessionHistory.find(e => e.turn === watchingTurn) ?? null
         : null;
     const displayClip: ClipData | null = historicalEntry?.clipSnapshot ?? currentClipData;
-
-    // Reset error state when the displayed clip changes.
-    // Using key on the <video> element handles this automatically.
+    const audioUrl = displayClip ? clipAudioUrl(displayClip.audio_url) : null;
 
     const historyWithSnapshot = sessionHistory.filter(e => e.clipSnapshot !== null);
 
@@ -81,51 +77,21 @@ export function ClipPreviewPanel({
                 </div>
             )}
 
-            {/* Video area */}
+            {/* Audio */}
             {displayClip === null ? (
                 <div style={st.noClip}>No clip active</div>
             ) : (
                 <>
-                    {videoError ? (
-                        <div style={st.videoError}>
-                            <span style={st.videoErrorTitle}>Video niet beschikbaar</span>
-                            <a
-                                href={displayClip.video_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={st.videoErrorUrl}
-                                title="Open URL directly"
-                            >
-                                {displayClip.video_url}
-                            </a>
-                        </div>
-                    ) : (
-                        <video
-                            key={displayClip.video_url}
-                            controls
-                            style={st.video}
-                            onError={() => setVideoError(true)}
-                            // Reset error flag when key changes (new URL loaded)
-                            onLoadStart={() => setVideoError(false)}
-                        >
-                            <source src={displayClip.video_url} />
-                        </video>
-                    )}
+                    {audioUrl === null
+                        ? <div style={st.noClip}>This clip has no audio</div>
+                        : <audio key={audioUrl} controls src={audioUrl} style={st.audio} />}
 
-                    {/* Metadata below video — always visible regardless of video status */}
+                    {/* Metadata */}
                     <div style={st.meta}>
                         <div style={st.idRow}>
                             <span style={st.clipId}>{displayClip.clip_id}</span>
                             <span style={st.scenarioId}>{displayClip.scenario_id}</span>
-                            <a
-                                href={displayClip.video_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={st.urlLink}
-                                title="Open video URL in new tab"
-                            >
-                                {displayClip.video_url}
-                            </a>
+                            <span style={st.scenarioId}>aggression level {displayClip.aggression_level}</span>
                         </div>
 
                         {displayClip.transcript && (
@@ -187,17 +153,12 @@ const st: Record<string, React.CSSProperties> = {
 
     noClip:           { padding: "24px 10px", textAlign: "center" as const, fontSize: "12px", color: "#444", fontStyle: "italic" },
 
-    video:            { width: "100%", aspectRatio: "16/9", background: "#000", borderRadius: "0", display: "block" },
-
-    videoError:       { display: "flex", flexDirection: "column" as const, gap: "4px", alignItems: "center", justifyContent: "center", aspectRatio: "16/9", background: "#1a1a1a", border: "1px dashed #444", padding: "12px" },
-    videoErrorTitle:  { fontSize: "12px", color: "#888" },
-    videoErrorUrl:    { fontSize: "10px", color: "#5b8dee", textDecoration: "none", wordBreak: "break-all" as const, textAlign: "center" as const },
+    audio:            { width: "100%", display: "block", padding: "8px 10px 0", boxSizing: "border-box" },
 
     meta:             { padding: "8px 10px 10px" },
     idRow:            { display: "flex", alignItems: "baseline", gap: "8px", marginBottom: "6px", flexWrap: "wrap" as const },
     clipId:           { fontSize: "13px", fontWeight: "bold" as const, color: "#e0e0e0", fontFamily: "monospace" },
     scenarioId:       { fontSize: "11px", color: "#666" },
-    urlLink:          { fontSize: "10px", color: "#5b8dee", textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" as const, maxWidth: "220px" },
 
     transcriptBlock:  { marginBottom: "8px" },
     transcriptLabel:  { display: "block", fontSize: "10px", color: "#555", textTransform: "uppercase" as const, letterSpacing: "0.05em", marginBottom: "3px" },

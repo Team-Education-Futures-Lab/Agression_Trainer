@@ -1,16 +1,15 @@
-# Pixel faces and voice clips
+# Pixel faces
 
-Each video page picks a face GIF and a voice clip from the clip's
-**aggression level** (computed from the clip's `notable_features`, see
-`../../faceVideos.ts`). The GIF loops while the voice clip plays, then freezes.
+Each voice clip in a scenario has an **aggression level** (1–4), set in the
+admin panel. The level picks the face GIF (see `../../faceVideos.ts`). The GIF
+loops while the voice clip plays, then freezes.
 
-| Level | Voice clip    | Face GIF                |
-|-------|---------------|-------------------------|
-| 5 (highest) | `Livid.mp3`   | `Animation4-dither.gif` |
-| 4     | `Furious.mp3` | `Animation1-dither.gif` |
-| 3     | `Angry.mp3`   | `Animation3-dither.gif` |
-| 2     | `Anoyed.mp3`  | `Animation2-dither.gif` |
-| 1 (lowest)  | `Neutral.mp3` | `Animation2-dither.gif` |
+| Level | Name    | Face GIF                |
+|-------|---------|-------------------------|
+| 1 (calmest) | Neutral | `Animation2-dither.gif` |
+| 2     | Angry   | `Animation3-dither.gif` |
+| 3     | Furious | `Animation1-dither.gif` |
+| 4 (most aggressive) | Livid | `Animation4-dither.gif` |
 
-To force a specific face for one clip, add a file named after its `clip_id`
-(e.g. `clip_01_intro.gif`) or map it in `FACE_VIDEO_FILES` in `faceVideos.ts`.
+The voice clips themselves come from the scenario database. The `.mp3` voice
+clips in this folder are only used as sample data by the dev page preview.

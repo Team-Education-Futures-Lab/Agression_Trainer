@@ -68,8 +68,10 @@ function makeClip(clipId: string): ClipMetadata {
     return {
         clip_id:                  clipId,
         scenario_id:              "scenario_01",
-        video_url:                `/scenarios/scenario_01/${clipId}.mp4`,
+        audio_url:                `audio/${clipId}`,
+        aggression_level:         2,
         transcript:               "Test transcript",
+        translation:               null,
         clip_duration_seconds:    10.0,
         notable_features:         [],
         scoring_mode:             "rubric",
@@ -134,6 +136,45 @@ describe("Coordinator", () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    // ── Response recording ────────────────────────────────────────────────────
+
+    describe("response recording", () => {
+        /** One second of silence: 16 000 samples of 16 bits. */
+        const second = (id: number) => ({ ...makeChunk("s1", id), pcm: Buffer.alloc(32_000).toString("base64") });
+
+        it("evaluates only the last take, with its own length and the scenario language", async () => {
+            const sockets: MockWebSocket[] = [];
+            const factory = vi.fn(() => { const ws = new MockWebSocket(); ws.open(); sockets.push(ws); return ws as never; });
+            const coord = new Coordinator(makeConfig(), factory);
+            mockFetchSuccess(makeBehaviourResult("s1", "s1:1", 0));
+
+            coord.registerSession("s1", makeClip("clip_01"), vi.fn(), "en");
+            for (let i = 0; i < 5; i++) coord.onAudio("s1", second(i));  // the actor speaking
+            coord.onFrame("s1", makeFrame("s1", 0));
+            emitTranscript(sockets[0]!, "stem van de acteur", false);
+
+            coord.startResponse("s1");
+            coord.onAudio("s1", second(0));                              // first take
+            coord.startResponse("s1");
+            expect(sockets.map(ws => ws.readyState)).toEqual([3, 3, 1]);
+            coord.onAudio("s1", second(0));
+            coord.onAudio("s1", second(1));
+            coord.onFrame("s1", makeFrame("s1", 7));
+
+            coord.endResponse("s1");
+            emitTranscript(sockets[2]!, "I understand", true);
+            coord.onAudio("s1", second(2));                              // after STOP: ignored
+            await coord.flushSession("s1");
+
+            const calls = vi.mocked(fetch).mock.calls;
+            const body  = JSON.parse(calls.find(c => String(c[0]).endsWith("/evaluate/analyse"))![1]!.body as string);
+            expect(body).toMatchObject({ transcript: "I understand", response_duration_seconds: 2, language: "en" });
+            expect(body.frames.map((f: VideoFrame) => f.frame_id)).toEqual([7]);
+            expect(body.mfccs).toHaveLength(2);
+            expect(calls.filter(c => String(c[0]).includes("/finalise/"))).toHaveLength(1);
+        });
     });
 
     // ── Session registration ──────────────────────────────────────────────────
@@ -372,7 +413,7 @@ describe("Coordinator", () => {
             const body = JSON.parse(call[1].body);
             expect(body.session_id).toBe("s1");
             expect(body.clip_metadata.clip_id).toBe("clip_01");
-            expect(body.clip_metadata.video_url).toBe("/scenarios/scenario_01/clip_01.mp4");
+            expect(body.clip_metadata.audio_url).toBe("audio/clip_01");
         });
 
         it("stores the BehaviourResult as lastResult after a successful evaluation", async () => {

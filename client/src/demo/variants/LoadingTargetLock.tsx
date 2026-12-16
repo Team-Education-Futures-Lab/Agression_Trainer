@@ -12,7 +12,7 @@
 //   • bottom: the title, a katakana subtitle and a progress line with a red
 //     playhead.
 //
-// Preview: demo.html?preview=variants-loading&v=3
+// Preview: demo?preview=variants-loading&v=3
 // =============================================================================
 
 import { useEffect, useState } from "react";

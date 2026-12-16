@@ -1,5 +1,5 @@
 import type { FeedbackClient } from "./feedback-client.js";
-import type { ScenarioLoader } from "./scenario-loader.js";
+import type { ScenarioStore } from "./scenario-store.js";
 import type { Coordinator, SendFn } from "./coordinator.js";
 import type { SessionManager } from "./session-manager.js";
 import type {
@@ -37,13 +37,13 @@ import type {
 export class ClipController {
     private readonly sessions:  SessionManager;
     private readonly coord:     Coordinator;
-    private readonly scenarios: ScenarioLoader;
+    private readonly scenarios: Pick<ScenarioStore, "getClip">;
     private readonly feedback:  FeedbackClient;
 
     constructor(
         sessions:  SessionManager,
         coord:     Coordinator,
-        scenarios: ScenarioLoader,
+        scenarios: Pick<ScenarioStore, "getClip">,
         feedback:  FeedbackClient,
     ) {
         this.sessions  = sessions;
@@ -219,8 +219,10 @@ export class ClipController {
             if (!clip) continue;
             candidates.push({
                 clip_id:           clip.clip_id,
-                video_url:         clip.video_url,
+                audio_url:         clip.audio_url,
+                aggression_level:  clip.aggression_level,
                 transcript:        clip.transcript,
+                translation:       clip.translation,
                 notable_features:  clip.notable_features,
                 branch_conditions: clip.branch_conditions,
             });

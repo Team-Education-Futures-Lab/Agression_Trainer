@@ -79,17 +79,26 @@ export class SessionHandler {
     // Set to true by disconnect() so subsequent WebSocket close events are ignored.
     private _clean = false;
 
-    // Per-clip counters — reset when a new clip begins
+    // Counters — reset when sending starts
     private frameId       = 0;
     private chunkId       = 0;
     private clipStartTime = 0;
 
-    // Loop cancellation — set to true to stop the running loops
-    private loopsCancelled = false;
+    // Number of the current capture run; a loop stops once it belongs to an older run.
+    private captureRun = 0;
+    // STOP RECORDING was pressed; the audio loop still has the last chunk to send.
+    private responseEnding = false;
 
-    constructor(capture: CaptureSession, callbacks: SessionHandlerCallbacks) {
-        this.capture   = capture;
-        this.callbacks = callbacks;
+    /**
+     * With `manualResponse`, nothing is captured for the server until
+     * startResponse(). Without it, sending starts as soon as the clip does.
+     */
+    private readonly manualResponse: boolean;
+
+    constructor(capture: CaptureSession, callbacks: SessionHandlerCallbacks, manualResponse = false) {
+        this.capture        = capture;
+        this.callbacks      = callbacks;
+        this.manualResponse = manualResponse;
     }
 
     get state(): SessionState { return this._state; }
@@ -216,14 +225,33 @@ export class SessionHandler {
     }
 
     /**
-     * Signal that the current clip has finished playing. Stops the frame and
+     * START RECORDING: the server drops what it has for this clip, then receives
+     * the response from here on. Call it again to record the response anew.
+     */
+    startResponse(): void {
+        if (this._state !== "active" || !this.transport || !this.sessionId) return;
+        this.transport.send({ type: "response_started", session_id: this.sessionId });
+        this._startLoops();
+    }
+
+    /**
+     * STOP RECORDING: frames stop at once. The microphone delivers its audio in
+     * 250 ms chunks, so the chunk still being filled is sent before the server is
+     * told that the response is over (see _runAudioLoop).
+     */
+    stopResponse(): void {
+        this.responseEnding = true;
+    }
+
+    /**
+     * Signal that the response to the current clip is submitted. Stops the frame and
      * audio loops and sends a ClipEnded message. The handler enters paused
      * state and waits for clip_selected.
      */
     sendClipEnded(clipId: string): void {
         if (this._state !== "active" || !this.transport || !this.sessionId) return;
 
-        this.loopsCancelled = true;
+        this._stopLoops();
         this._setState("paused");
 
         this.transport.send({
@@ -241,7 +269,7 @@ export class SessionHandler {
     disconnect(): void {
         this._clean     = true;
         this._isAdmin   = false;
-        this.loopsCancelled = true;
+        this._stopLoops();
 
         if (this.sessionId) {
             void fetch(`${HTTP_BASE}/session/${this.sessionId}/end`, { method: "POST" })
@@ -329,8 +357,10 @@ export class SessionHandler {
                             session_id:        this.sessionId!,
                             clip_id:           candidate.clip_id,
                             scenario_id:       this._activeScenarioId,
-                            video_url:         candidate.video_url,
+                            audio_url:         candidate.audio_url,
+                            aggression_level:  candidate.aggression_level,
                             transcript:        candidate.transcript,
+                            translation:       candidate.translation,
                             notable_features:  candidate.notable_features,
                             branch_conditions: candidate.branch_conditions,
                         };
@@ -381,7 +411,7 @@ export class SessionHandler {
             this._state === "error"
         ) return;
 
-        this.loopsCancelled = true;
+        this._stopLoops();
         this._setState("dropped");
     }
 
@@ -407,24 +437,33 @@ export class SessionHandler {
 
     // ─── Clip lifecycle ───────────────────────────────────────────────────────
 
-    /** Reset per-clip state and start sending frames and audio. */
     private _startClip(): void {
+        this._setState("active");
+        if (!this.manualResponse) this._startLoops();
+    }
+
+    private _stopLoops(): void {
+        this.captureRun++;
+    }
+
+    /** Reset the counters and start sending frames and audio. */
+    private _startLoops(): void {
+        this.captureRun++;
+        this.responseEnding = false;
         this.frameId        = 0;
         this.chunkId        = 0;
         this.clipStartTime  = performance.now();
-        this.loopsCancelled = false;
 
-        this._setState("active");
-        this._runFrameLoop();
-        this._runAudioLoop();
+        this._runFrameLoop(this.captureRun);
+        this._runAudioLoop(this.captureRun);
     }
 
     // ─── Frame loop ───────────────────────────────────────────────────────────
 
-    private _runFrameLoop(): void {
+    private _runFrameLoop(run: number): void {
         void (async () => {
             for await (const raw of this.capture.frames()) {
-                if (this.loopsCancelled) break;
+                if (this.captureRun !== run || this.responseEnding) break;
                 if (this._state !== "active") break;
                 if (!this.transport || !this.sessionId) break;
 
@@ -450,10 +489,10 @@ export class SessionHandler {
 
     // ─── Audio loop ───────────────────────────────────────────────────────────
 
-    private _runAudioLoop(): void {
+    private _runAudioLoop(run: number): void {
         void (async () => {
             for await (const raw of this.capture.audio()) {
-                if (this.loopsCancelled) break;
+                if (this.captureRun !== run) break;
                 if (this._state !== "active") break;
                 if (!this.transport || !this.sessionId) break;
 
@@ -469,6 +508,10 @@ export class SessionHandler {
 
                 try {
                     this.transport.send(chunk);
+                    if (this.responseEnding) {
+                        this.transport.send({ type: "response_ended", session_id: this.sessionId });
+                        break;
+                    }
                 } catch (e) {
                     this.callbacks.onError(new Error(`Audio send failed: ${String(e)}`));
                     break;

@@ -354,7 +354,7 @@ describe("SessionManager", () => {
             const result = sm.createSession("user_1", "nl", false);
             if (result.status !== "active") return;
 
-            sm.setScenario(result.context.session_id, "scenario_01");
+            sm.setScenario(result.context.session_id, "scenario_01", "nl");
             expect(sm.getSession(result.context.session_id)!.scenario_id).toBe("scenario_01");
         });
 
@@ -363,8 +363,9 @@ describe("SessionManager", () => {
             const result = sm.createSession("user_1", "nl", false);
             if (result.status !== "active") return;
 
-            sm.setScenario(result.context.session_id, "scenario_01");
-            sm.setScenario(result.context.session_id, "scenario_02");
+            sm.setScenario(result.context.session_id, "scenario_01", "nl");
+            sm.setScenario(result.context.session_id, "scenario_02", "en");
+            expect(sm.getSession(result.context.session_id)!.language).toBe("nl");
             expect(sm.getSession(result.context.session_id)!.scenario_id).toBe("scenario_01");
         });
 
@@ -383,7 +384,7 @@ describe("SessionManager", () => {
             if (result.status !== "active") return;
 
             sm.markActive(result.context.session_id);
-            sm.setScenario(result.context.session_id, "scenario_01");
+            sm.setScenario(result.context.session_id, "scenario_01", "nl");
             sm.appendTurn(result.context.session_id, makeTurn(1));
 
             const req = sm.buildFeedbackRequest(result.context.session_id);
@@ -399,7 +400,7 @@ describe("SessionManager", () => {
 
             // Setters must be called before setScenario — they are no-ops once the scenario is bound.
             sm.setLearningObjectives(result.context.session_id, ["actief luisteren", "emotieregulatie"]);
-            sm.setScenario(result.context.session_id, "scenario_01");
+            sm.setScenario(result.context.session_id, "scenario_01", "nl");
 
             const req = sm.buildFeedbackRequest(result.context.session_id);
             expect(req!.learning_objectives).toEqual(["actief luisteren", "emotieregulatie"]);
@@ -410,7 +411,7 @@ describe("SessionManager", () => {
             const result = sm.createSession("user_1", "nl", false);
             if (result.status !== "active") return;
 
-            sm.setScenario(result.context.session_id, "scenario_01");
+            sm.setScenario(result.context.session_id, "scenario_01", "nl");
 
             const req = sm.buildFeedbackRequest(result.context.session_id);
             expect(req!.learning_objectives).toBeUndefined();
@@ -423,7 +424,7 @@ describe("SessionManager", () => {
 
             // Setter must be called before setScenario — it is a no-op once the scenario is bound.
             sm.setTargetAudience(result.context.session_id, "MBO niveau 3-4");
-            sm.setScenario(result.context.session_id, "scenario_01");
+            sm.setScenario(result.context.session_id, "scenario_01", "nl");
 
             const req = sm.buildFeedbackRequest(result.context.session_id);
             expect(req!.target_audience).toBe("MBO niveau 3-4");
@@ -434,7 +435,7 @@ describe("SessionManager", () => {
             const result = sm.createSession("user_1", "nl", false);
             if (result.status !== "active") return;
 
-            sm.setScenario(result.context.session_id, "scenario_01");
+            sm.setScenario(result.context.session_id, "scenario_01", "nl");
             sm.setLearningObjectives(result.context.session_id, ["should be ignored"]);
 
             const req = sm.buildFeedbackRequest(result.context.session_id);
@@ -523,7 +524,7 @@ describe("SessionManager", () => {
             if (result.status !== "active") return;
 
             sm.markActive(result.context.session_id);
-            sm.setScenario(result.context.session_id, "scenario_01");
+            sm.setScenario(result.context.session_id, "scenario_01", "nl");
             sm.appendTurn(result.context.session_id, makeTurn(1));
             sm.appendTurn(result.context.session_id, makeTurn(2));
 
@@ -541,7 +542,7 @@ describe("SessionManager", () => {
             if (result.status !== "active") return;
 
             sm.markActive(result.context.session_id);
-            sm.setScenario(result.context.session_id, "scenario_01");
+            sm.setScenario(result.context.session_id, "scenario_01", "nl");
             sm.appendTurn(result.context.session_id, makeTurn(1));
             sm.setCurrentClip(result.context.session_id, "clip_02_calm");
             sm.markDropped(result.context.session_id);

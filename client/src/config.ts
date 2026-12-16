@@ -24,7 +24,13 @@ export const APP_WS_URL = import.meta.env["VITE_APP_WS_URL"] as string | undefin
  * stayed silent for TURN_SILENCE_MS (a Transcription-service setting, default
  * 3 s). Build-time arg VITE_END_ON_SILENCE; set to "false" or "0" to disable,
  * so only the countdown timer and the "Klaar" button end the phase.
+ * NOT USED YET by the current demo, where only Submit ends a response.
  */
 export const END_RESPONSE_ON_SILENCE = !["false", "0", "off"].includes(
     String(import.meta.env["VITE_END_ON_SILENCE"] ?? "true").toLowerCase(),
 );
+
+/** Full URL of a clip's voice audio (`audio_url` is relative to the App container). */
+export function clipAudioUrl(audioUrl: string | null): string | null {
+    return audioUrl === null ? null : new URL(audioUrl, `${APP_HTTP_URL}/`).href;
+}

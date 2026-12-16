@@ -3,8 +3,8 @@
 // with mock data and NO backend, so the design can be checked and clicked
 // through like the Figma prototype.
 //
-//   http://localhost:5173/demo.html?preview            → page index
-//   http://localhost:5173/demo.html?preview=<page>     → one page, e.g. ?preview=results
+//   http://localhost:5173/demo?preview            → page index
+//   http://localhost:5173/demo?preview=<page>     → one page, e.g. ?preview=results
 //
 // The buttons on each page move through the flow (Intro → video →
 // record → … → results → details → Try Again). Press Esc to go back to the
@@ -15,7 +15,7 @@
 
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { ClipData } from "@ar-training/shared";
+import type { AggressionLevel, ClipData } from "@ar-training/shared";
 import { C, FONT, injectGlobalStyles } from "../theme.ts";
 import { Stage } from "../Stage.tsx";
 import { HomeScreen } from "../screens/HomeScreen.tsx";
@@ -28,6 +28,11 @@ import {
     BootScreen, ResultsLoadingScreen, RewindLoadingScreen, RoundLoadingScreen, StatusScreen,
 } from "../screens/LoadingScreens.tsx";
 import { CRITERIA } from "../resultsData.ts";
+import { FACE_ANIMATIONS } from "../faceVideos.ts";
+import neutralVoice from "../assets/faces/Neutral.mp3";
+import angryVoice from "../assets/faces/Angry.mp3";
+import furiousVoice from "../assets/faces/Furious.mp3";
+import lividVoice from "../assets/faces/Livid.mp3";
 import { useFillProgress, useProgress } from "../hooks.ts";
 import { abs, absFixed, text } from "../layout.ts";
 import { Anchor, Box, Grid, Screen } from "../ui.tsx";
@@ -40,26 +45,30 @@ injectGlobalStyles();
 
 // ─── Mock data ────────────────────────────────────────────────────────────────
 
-/** Actor features that produce each aggression level (see faceVideos.ts). */
-const LEVEL_FEATURES: Record<number, string[]> = {
-    5: ["raised_voice", "aggressive_posture", "pointing_gesture"],   // Livid
-    4: ["raised_voice", "aggressive_posture", "direct_eye_contact"], // Furious
-    3: ["raised_voice", "aggressive_posture", "backing_away"],       // Angry
-    2: ["crossed_arms", "direct_eye_contact"],                       // Annoyed
-    1: ["calm_voice", "open_posture"],                               // Neutral
+/** Sample voice clip per aggression level. */
+const VOICES: Record<AggressionLevel, { audio: string; transcript: string; translation: string }> = {
+    1: { audio: neutralVoice, transcript: "Hallo! Ik zou graag willen weten wat de status van mijn bestelling is?", translation: "Hi! I’d like to know what the status of my order is." },
+    2: { audio: angryVoice, transcript: "Ik… ik… ik wacht al een hele tijd op een reactie van jullie.", translation: "I… I… I’ve been waiting quite a while for a response from you." },
+    3: { audio: furiousVoice, transcript: "Het is echt schandalig hoe jullie met betalende klanten omgaan!", translation: "It’s absolutely disgraceful how you treat paying customers!" },
+    4: { audio: lividVoice, transcript: "Geef mij nu per direct mijn geld terug, of ik sleep jullie voor de geschillencommissie. Stelletje prutsers!", translation: "Give me my money back right now, or I’m taking you to the consumer disputes board. You bunch of amateurs!" },
 };
-const LEVEL_NAMES: Record<number, string> = { 5: "Livid", 4: "Furious", 3: "Angry", 2: "Annoyed", 1: "Neutral" };
+const LEVELS: AggressionLevel[] = [4, 3, 2, 1];
 
 /** Aggression level used for video 1, 2, 3, 4 when clicking through the flow. */
-const FLOW_LEVELS = [4, 5, 3, 1];
+const FLOW_LEVELS: AggressionLevel[] = [3, 4, 2, 1];
 const FLOW_VIDEOS = FLOW_LEVELS.length;
 
-function mockClip(level: number, n: number): ClipData {
+function mockClip(n: number, levelParam: number): ClipData {
+    const level = LEVELS.find(l => l === levelParam) ?? 4;
     return {
         type: "clip_data", session_id: "preview", scenario_id: "preview",
-        clip_id: `preview_${n}_${level}`, video_url: "", transcript: "",
-        notable_features: LEVEL_FEATURES[level] ?? LEVEL_FEATURES[5], branch_conditions: [],
-    } as unknown as ClipData;
+        clip_id: `preview_${n}_${level}`, aggression_level: level,
+        // Absolute, so it is not resolved against the App server.
+        audio_url: new URL(VOICES[level].audio, location.href).href,
+        transcript: VOICES[level].transcript,
+        translation: VOICES[level].translation,
+        notable_features: [], branch_conditions: [],
+    };
 }
 
 // ─── URL-based navigation (keeps the page alive so audio can autoplay) ───────
@@ -159,7 +168,7 @@ export function Preview() {
         case "video": {
             const n = num("n", 1);
             const level = num("level", FLOW_LEVELS[(n - 1) % FLOW_VIDEOS]);
-            screen = <VideoScreen key={`${n}-${level}`} clip={mockClip(level, n)} videoNumber={n} onRecord={() => go("record", { n })} />;
+            screen = <VideoScreen key={`${n}-${level}`} clip={mockClip(n, level)} videoNumber={n} onRecord={() => go("record", { n })} />;
             break;
         }
         case "rewind":
@@ -240,11 +249,11 @@ const GROUPS: { title: string; entries: Entry[] }[] = [
     {
         title: "VIDEO PAGES (face + voice + transcript per aggression level)",
         entries: [
-            ...[5, 4, 3, 2, 1].map(level => ({
-                label: `Video 1 (large) — ${LEVEL_NAMES[level]}`, page: "video", params: { n: 1, level },
+            ...LEVELS.map(level => ({
+                label: `Video 1 (large) — ${FACE_ANIMATIONS[level].name}`, page: "video", params: { n: 1, level },
             })),
-            ...[5, 4, 3, 2, 1].map(level => ({
-                label: `Video 2 (HUD layout) — ${LEVEL_NAMES[level]}`, page: "video", params: { n: 2, level },
+            ...LEVELS.map(level => ({
+                label: `Video 2 (HUD layout) — ${FACE_ANIMATIONS[level].name}`, page: "video", params: { n: 2, level },
             })),
             { label: "Rewind loading (≤ 1 s)", page: "rewind" },
         ],
@@ -365,7 +374,7 @@ function RewindGallery() {
             </Anchor>
             <Box x={40} y={700} w={1360} h={2} border={0} bg="rgba(238,238,204,0.2)" />
             <p style={{ ...abs(40, 730, 1360, 30), ...text(18, C.cream60), textAlign: "center" }}>
-                Esc → page index · demo.html?preview=variants-loading&amp;v=1 / 2 / 3 for the loading screens
+                Esc → page index · demo?preview=variants-loading&amp;v=1 / 2 / 3 for the loading screens
             </p>
         </Screen>
     );

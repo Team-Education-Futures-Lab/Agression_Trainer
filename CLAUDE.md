@@ -1,43 +1,49 @@
-# Project rules (Aggression Trainer)
+# Aggression Trainer
 
-## Project context
-- The app uses the existing backend AI (facial emotion recognition plus voice and speech analysis) to train people to react to aggressive encounters more effectively.
-- The trainee watches a series of videos in which a person behaves aggressively towards them, and records a spoken response to each one on camera.
-- The backend analyses each response against the established criteria. At the end it gives a general performance score, plus a more detailed breakdown that helps the trainee improve that score on their next attempt.
-- The user's task is ONLY the UI/UX of the frontend. The backend already works and stays as it is.
-- The Figma prototype defines a dystopian, console-like, old-school interface. It contains all the settled design decisions and has been validated.
-- The face "videos" are pixel-face .gif files plus matching voice clips (.mp3). They live in `client/src/demo/assets/faces/`.
+A web-based training tool (MBO classroom use) in which people practise de-escalating aggressive encounters. Summary of `README.md`; details are in `docs/`.
 
-## Branch
-- All changes are made on the `Alexandru` branch. Never commit to `main` or any other branch.
+## How it works
+1. The trainee opens `/demo`. An animated face speaks an aggressive voice clip.
+2. The trainee records a spoken response on camera. Camera and microphone data is only sent between START and STOP RECORDING; recording again replaces the previous take.
+3. The response is transcribed and scored (`escalation_score`, -1 calm to 1 escalating). The score decides which clip comes next.
+4. After the last clip an LLM writes a debrief. The results pages still show sample data: aligning the feedback output with them is planned.
 
-## Scope of changes
-- ONLY modify files inside `client/src/demo/` (the frontend demo pages).
-- You may read and analyze the entire repository (server, other client code, configs) to understand how things work.
-- Never modify backend code, shared config, or anything outside `client/src/demo/`.
+On screen, the animation with its voice clip is called a "video". That is intended.
 
-## Tech
-- React + TypeScript.
-- Changes must not break the existing backend: keep the existing API calls, request/response shapes, endpoints and WebSocket usage the demo depends on.
+## Components
+Each runs in its own container and they talk over HTTP and WebSocket only.
 
-## Design source of truth
-- Figma prototype: https://www.figma.com/proto/0Y8wq83SYLtC70VnKYxTMv/Aggression-Training-App?node-id=450-696&starting-point-node-id=451%3A1340&page-id=0%3A1
-- **From 2026-12-15 (current phase onwards):** the user is the main source of truth for changes and fixes. The Figma prototype is only an optional guide (mainly for where elements sit and how pages are laid out); do not follow it 1-to-1.
-- The targeted aesthetic is a dystopian, Akira-style (Otomo) old-school console interface: absolute black field, a single blazing red accent on cream, controlled grit and tension, glitch that never hurts readability, angular frames and corner brackets, live data readouts, thin glowing lines, technical monospace type (with some katakana).
-- Claude may make its own design decisions as long as they keep this aesthetic, or have been approved by the user. Changes to the flow, the meaning of copy, or app behavior still need the user's permission first. When offering a design change, suggest options that fit the aesthetic.
-- Before 2026-12-15 the rule was: follow the Figma prototype, and ask permission for ANY change from it.
+| Folder | Stack | Role |
+|---|---|---|
+| `client/` | React + TypeScript, nginx | `/demo` (trainee), `/admin` (scenario management), `/` (debug). Extracts face and hand landmarks (MediaPipe) and MFCCs (Meyda) in the browser |
+| `app/` | Fastify + TypeScript, SQLite | Sessions, queue, accounts, scenarios and audio; the only service the browser talks to |
+| `transcription/` | FastAPI, faster-whisper | Speech to text, for responses and for voice clips uploaded in `/admin` |
+| `evaluation/` | FastAPI | Extracts signals from voice, landmarks and text, and scores them with the clip's rubric. Thresholds and phrase lists: `evaluation_config.toml` |
+| `feedback/` | Fastify + TypeScript | Builds the debrief prompt and streams the answer from Ollama |
+| `ollama` | (image only) | Runs the LLM locally |
 
-## Figma sizing rule (how to apply the prototype)
-Figma's exact pixel sizes are NOT a hard rule. The Figma frames are 1440×1024, but the pages must fit a Full HD (16:9) browser window, edge to edge, without scrolling. What must be kept from Figma:
-- **Proportions of occupied space and empty space.** A panel, window or picture box takes the same share of its section as it does in Figma. For example, the video window is about 93% of its area's width and 92% of its height, so its margins grow with the screen.
-- **Relative positions.** Elements stay in the same place relative to each other and to their section: left, centre or right of a panel, a title centred in its bar, a button under its column.
+`shared/types.ts` defines every message between the TypeScript services. The Python services mirror it in `evaluation/src/interfaces.py` and `transcription/src/interfaces.py`: change them together, along with `docs/api_contract.md`.
 
-How this is applied in the code (`client/src/demo/layout.ts`, `ui.tsx`):
-- **Frames, panels, grids, picture boxes and lines** scale with the screen width (`abs()`, `insetX()`).
-- **Text, buttons, red/cream markers and icons** keep their exact size and are anchored at a proportional position (`<Anchor at={x}>` = left edge, centre or right edge of their panel). They are never stretched.
-- **Images and text are never distorted.** Pictures keep their aspect ratio (`objectFit: contain` or `cover`) and are centred in their boxes. Decorative HUD pictures have no extra frame and fill their section as far as they can without overflowing.
-- **The video player window never fills its whole segment.** It always leaves a slight gap, so the grid behind it stays visible.
-- Check layouts at the user's real browser size (about 1919×919) and at a laptop size (1366×768). The dev-only page preview (`demo.html?preview`) opens any page with mock data.
+## Scenarios
+- Managed in `/admin`. Stored in `data/scenarios.db` (one JSON document per scenario); voice clips are files in `data/audio/`, and the database holds the file name. `data/` is not in Git: back it up.
+- A clip has a voice clip, transcript, optional translation, aggression level 1-4 (selects the face animation), scoring rubric and rules for the next clip.
+- The scenario language (`nl` or `en`) sets the language for transcription, phrase recognition and the debrief.
+- `/demo` plays the scenario marked "In the demo".
+- `scenarios/` is only imported once, into an empty database.
+
+## Commands
+There is no Node on the host; use Docker.
+
+```bash
+docker compose up -d --build          # run everything: client on :3000, app on :3001
+docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/repo -w /repo/app node:22-alpine npx vitest run
+docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/repo -w /repo/client node:22-alpine sh -c "npx tsc -b && npx eslint src/demo src/admin"
+```
+
+Never commit `.env` files. `INTERNAL_API_KEY` must be the same in all four.
+
+## Design
+The design rules for the trainee pages are in `client/src/demo/CLAUDE.md`. Changes to the flow or the on-screen text need the user's permission first.
 
 ## After writing code
 - List every feature the user asked for in the request, show where each one is implemented, and explain how that code works.
