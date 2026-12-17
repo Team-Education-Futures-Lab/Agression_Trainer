@@ -22,7 +22,7 @@
         "clip_01_intro": {
             "file": "audio/intro.mp3",
             "transcript": "Wat zit je nu naar me te kijken?",
-            "clip_duration_seconds": 4.5,
+            "clip_duration_seconds": 2.0,
             "notable_features": [
                 "direct_eye_contact",
                 "aggressive_posture",
@@ -63,7 +63,7 @@
         "clip_02_blij": {
             "file": "audio/clip_02_blij.mp3",
             "transcript": "Wat sta je nu stom te grijnzen.",
-            "clip_duration_seconds": 3.1,
+            "clip_duration_seconds": 1.6,
             "notable_features": [
                 "aggressive_posture",
                 "direct_eye_contact",
@@ -102,7 +102,7 @@
         "clip_02_boos": {
             "file": "audio/clip_02_boos.mp3",
             "transcript": "O stoer doen, kom dan hier.",
-            "clip_duration_seconds": 3.1,
+            "clip_duration_seconds": 2.2,
             "notable_features": [
                 "raised_voice",
                 "aggressive_posture",
@@ -143,7 +143,7 @@
         "clip_02_bang": {
             "file": "audio/clip_02_bang.mp3",
             "transcript": "Ben je nu bang voor me, mietje.",
-            "clip_duration_seconds": 3.9,
+            "clip_duration_seconds": 2.6,
             "notable_features": [
                 "aggressive_posture",
                 "direct_eye_contact",
@@ -183,7 +183,7 @@
         "clip_02_beschamend": {
             "file": "audio/clip_02_beschamend.mp3",
             "transcript": "Ooo weet je het nu niet meer, watje.",
-            "clip_duration_seconds": 4.8,
+            "clip_duration_seconds": 2.0,
             "notable_features": [
                 "aggressive_posture",
                 "direct_eye_contact",
@@ -256,7 +256,7 @@
         "clip_03_blij": {
             "file": "audio/clip_03_blij.mp3",
             "transcript": "Sukkel dat je bent, verrekte mafkees!",
-            "clip_duration_seconds": 6.0,
+            "clip_duration_seconds": 2.5,
             "notable_features": [
                 "raised_voice",
                 "aggressive_posture",
@@ -295,7 +295,7 @@
         "clip_03_boos": {
             "file": "audio/clip_03_boos.mp3",
             "transcript": "O blijf je zo door gaan, je denkt dat je heel wat bent. Ik zal eens laten zien wat ik met jou kan doen.",
-            "clip_duration_seconds": 7.2,
+            "clip_duration_seconds": 4.2,
             "notable_features": [
                 "raised_voice",
                 "aggressive_posture",
@@ -336,7 +336,7 @@
         "clip_03_bang": {
             "file": "audio/clip_03_bang.mp3",
             "transcript": "Och och wat ben je toch zielig.",
-            "clip_duration_seconds": 5.4,
+            "clip_duration_seconds": 2.8,
             "notable_features": [
                 "aggressive_posture",
                 "direct_eye_contact",
@@ -376,7 +376,7 @@
         "clip_03_beschamend": {
             "file": "audio/clip_03_beschamend.mp3",
             "transcript": "Reageer nu eens, ik heb het tegen jou!",
-            "clip_duration_seconds": 7.1,
+            "clip_duration_seconds": 4.0,
             "notable_features": [
                 "raised_voice",
                 "aggressive_posture",
@@ -451,7 +451,7 @@
         "clip_04_blij": {
             "file": "audio/clip_04_blij.mp3",
             "transcript": "Ik zal die stomme grijns eens van je gezicht af slaan.",
-            "clip_duration_seconds": 5.6,
+            "clip_duration_seconds": 3.4,
             "notable_features": [
                 "raised_voice",
                 "aggressive_posture",
@@ -491,7 +491,7 @@
         "clip_04_boos": {
             "file": "audio/clip_04_boos.mp3",
             "transcript": "Kom hier dan! Ik ben er godverdomme klaar voor.",
-            "clip_duration_seconds": 4.9,
+            "clip_duration_seconds": 3.2,
             "notable_features": [
                 "raised_voice",
                 "aggressive_posture",
@@ -531,7 +531,7 @@
         "clip_04_bang": {
             "file": "audio/clip_04_bang.mp3",
             "transcript": "Wat ben je toch een zielig persoontje.",
-            "clip_duration_seconds": 4.9,
+            "clip_duration_seconds": 3.0,
             "notable_features": [
                 "aggressive_posture",
                 "direct_eye_contact",
@@ -570,7 +570,7 @@
         "clip_04_beschamend": {
             "file": "audio/clip_04_beschamend.mp3",
             "transcript": "Ben je godverdomme doof! Of zal ik je eens laten luisteren.",
-            "clip_duration_seconds": 5.9,
+            "clip_duration_seconds": 3.0,
             "notable_features": [
                 "raised_voice",
                 "aggressive_posture",
@@ -644,7 +644,7 @@
         "clip_05_blij": {
             "file": "audio/clip_05_blij.mp3",
             "transcript": "Nu is het klaar verdomme, ik maak je af.",
-            "clip_duration_seconds": 6.1,
+            "clip_duration_seconds": 2.8,
             "notable_features": [
                 "raised_voice",
                 "aggressive_posture",
@@ -679,7 +679,7 @@
         "clip_05_boos": {
             "file": "audio/clip_05_boos.mp3",
             "transcript": "Nu is het te laat! Ik maak je helemaal kapot.",
-            "clip_duration_seconds": 5.3,
+            "clip_duration_seconds": 2.8,
             "notable_features": [
                 "raised_voice",
                 "aggressive_posture",
@@ -714,7 +714,7 @@
         "clip_05_bang": {
             "file": "audio/clip_05_bang.mp3",
             "transcript": "Wat ben je toch een zielig persoontje.",
-            "clip_duration_seconds": 5.8,
+            "clip_duration_seconds": 4.0,
             "notable_features": [
                 "aggressive_posture",
                 "direct_eye_contact",
