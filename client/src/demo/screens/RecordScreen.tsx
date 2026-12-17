@@ -19,9 +19,11 @@
 // the timecode moved there): a blinking red "● REC" with a running timecode
 // while recording, "▶ PLAYBACK" while reviewing, "STANDBY" otherwise.
 //
-// Note: the backend receives camera/mic frames for the whole round (video page
-// + this page) through the existing capture pipeline, exactly as before. The
-// local recording only powers "Review Response"; it is never uploaded.
+// Note: the backend receives camera/mic data only between START and STOP
+// RECORDING (onRecordingStart / onRecordingStop), and a new recording replaces
+// the previous one there too. The local recording made here only powers
+// "Review Response"; it is never uploaded. A browser that cannot record locally
+// can still send a response, just not review it.
 // =============================================================================
 
 import { useEffect, useRef, useState } from "react";
@@ -40,6 +42,9 @@ interface RecordScreenProps {
     stream: MediaStream | null;
     /** 1-based number of this response in the session. */
     responseNumber: number;
+    /** START / STOP RECORDING: what is in between is the evaluated response. */
+    onRecordingStart?: () => void;
+    onRecordingStop?: () => void;
     onSubmit: () => void;
 }
 
@@ -113,7 +118,7 @@ function HalfStretch({ at, children }: { at: number; children: ReactNode }) {
     );
 }
 
-export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenProps) {
+export function RecordScreen({ stream, responseNumber, onRecordingStart, onRecordingStop, onSubmit }: RecordScreenProps) {
     // First Record page only: the guidance and tips type out (approved); later
     // ones show them at once, since the user has already read them.
     const column = useTypedList(COLUMN_TEXT, 30, responseNumber === 1);
@@ -121,6 +126,7 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
     const [mode, setMode] = useState<Mode>("idle");
     const [recordingUrl, setRecordingUrl] = useState<string | null>(null);
     const [recorderUnavailable, setRecorderUnavailable] = useState(false);
+    const [stopped, setStopped] = useState(false);
     const [submitted, setSubmitted] = useState(false);
 
     const liveEl = useRef<HTMLVideoElement | null>(null);
@@ -143,6 +149,8 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
 
     const startRecording = () => {
         if (!stream) { setRecorderUnavailable(true); return; }
+        onRecordingStart?.();
+        setMode("recording");
         try {
             const recorder = new MediaRecorder(stream);
             chunksRef.current = [];
@@ -153,7 +161,6 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
             };
             recorder.start();
             recorderRef.current = recorder;
-            setMode("recording");
         } catch (e) {
             console.error("[RecordScreen] MediaRecorder unavailable:", e);
             setRecorderUnavailable(true);
@@ -163,6 +170,8 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
     const stopRecording = () => {
         recorderRef.current?.stop();
         recorderRef.current = null;
+        onRecordingStop?.();
+        setStopped(true);
         setMode("idle");
     };
 
@@ -176,7 +185,7 @@ export function RecordScreen({ stream, responseNumber, onSubmit }: RecordScreenP
     const reviewing = mode === "reviewing";
     const hasRecording = recordingUrl !== null;
     // Submit needs a finished recording — or a browser that cannot record locally.
-    const canSubmit = !submitted && !recording && (hasRecording || recorderUnavailable);
+    const canSubmit = !submitted && !recording && (hasRecording || (recorderUnavailable && (stopped || !stream)));
 
     return (
         <Screen outer>

@@ -60,8 +60,11 @@ docker compose up -d ollama
 docker compose exec ollama ollama pull llama3.2
 
 # 4. Start the full stack
-docker compose up --build
+docker compose up --build client app transcription evaluation feedback ollama
 ```
+
+> Always name the services. Without names, Compose skips `client` and `app`; with
+> `--profile default` it also starts the devtools variants, which take the same ports.
 
 The app will be available at `http://localhost:3000` (client) and `http://localhost:3001` (app API).
 
@@ -203,7 +206,7 @@ For local development, set them in `client/.env.local` (Vite reads this at `npm 
 | `VITE_APP_WS_URL`   | `ws://localhost:3001`   | WebSocket URL for the App container                                                                                          |
 | `VITE_APP_HTTP_URL` | `http://localhost:3001` | HTTP URL for the App container                                                                                               |
 | `VITE_BASE_PATH`    | `/`                     | URL prefix for all asset references (used behind a Traefik strip-prefix). Must begin and end with `/` when set to a subpath. |
-| `VITE_END_ON_SILENCE` | `true`                | End the demo's response phase automatically after `TURN_SILENCE_MS` of silence following speech. `false` = only the timer / "Klaar" button. |
+| `VITE_END_ON_SILENCE` | `true`                | Currently unused: the demo ends a response only with Submit. |
 
 > ⚠️ **`VITE_DEV_TOOLS`** — when set to `true` at build time, the `/devtools` page is compiled into the client. **Never set this in production builds.** See the Developer tools section below.
 
@@ -293,18 +296,20 @@ ar-training/
 │   ├── types.ts
 │   └── package.json
 │
-├── scenarios/                  ← Scenario content (video + metadata)
-│   │                             Each subdirectory is one scenario. Video files
-│   │                             are tracked with Git LFS.
+├── scenarios/                  ← Initial scenarios, imported once into scenarios.db
+│   │                             Each subdirectory is one scenario.
 │   └── scenario_01/
 │       ├── metadata.json       ← Clip definitions, transcripts, branch conditions
-│       └── *.mp4
+│       └── audio/*.mp3
 │
 ├── data/                       ← Persistent App container data (created automatically)
 │   │                             Bind-mounted into the App container at /app/data.
-│   │                             Contains auth.db (SQLite user account database).
+│   │                             Contains auth.db (accounts), scenarios.db and
+│   │                             audio/ (voice clips). Back up the whole folder.
 │   │                             Do not commit — add to .gitignore.
-│   └── auth.db                 ← Created on first App container startup
+│   ├── auth.db                 ← Created on first App container startup
+│   ├── scenarios.db            ← Created on first App container startup
+│   └── audio/                  ← Voice clips; scenarios.db holds their file names
 │
 ├── models/                     ← Ollama model storage and trained ML model files
 │   │                             Bind-mounted into the Ollama container at
@@ -335,7 +340,7 @@ All Dockerfiles expect the build context to be the **repo root**, not the servic
 Always build via `docker compose` from the repo root:
 
 ```bash
-docker compose up --build
+docker compose up --build client app transcription evaluation feedback ollama
 ```
 
 Do not run `docker build` directly inside a service directory — the build will fail because `shared/` will be outside the build context.
@@ -373,17 +378,17 @@ For Python containers, open each service directory separately in **PyCharm** wit
 
 ```bash
 # Start full stack
-docker compose up
+docker compose up client app transcription evaluation feedback ollama
 
 # Start with rebuilt images (after code changes)
-docker compose up --build
+docker compose up --build client app transcription evaluation feedback ollama
 
 # Start without Ollama (all stubs active)
 docker compose up app client transcription evaluation feedback
 
 # Scale transcription or evaluation workers
-docker compose up --scale transcription=3
-docker compose up --scale evaluation=3
+docker compose up --scale transcription=3 client app transcription evaluation feedback ollama
+docker compose up --scale evaluation=3 client app transcription evaluation feedback ollama
 
 # Start with devtools page compiled into the client (development only)
 docker compose --profile devtools up --build
@@ -442,14 +447,12 @@ The devtools profile sets `VITE_DEV_TOOLS=true` in the client build args. `vite.
 
 ## Adding a New Scenario
 
-1. Create a directory under `scenarios/` named after your `scenario_id`
-2. Add video clips as `.mp4` files
-3. Create `metadata.json` following the schema in `scenario_schema.md`
-4. Verify the branching graph has no dead ends (every non-terminal clip must have conditions covering `-1.0` to `1.0`)
-5. Restart the App container — scenarios are loaded at startup
-6. Verify with `GET /scenarios/{scenario_id}/clips` (see `admin_and_tooling_api.md`) to confirm all clips loaded correctly
+1. Open `/admin` and log in with an admin account
+2. **+ New scenario**, give it a title
+3. Per clip: upload the audio (transcript and duration are filled in automatically), correct the transcript where needed, choose the aggression level, and set which clip follows at which score
+4. **Save scenario**, then **Use in demo** to make it the scenario `/demo` plays
 
-Alternatively, use `POST /scenarios` with an admin JWT to upload a scenario without restarting the container. See `admin_and_tooling_api.md`.
+Changes apply immediately; no restart is needed. The same operations are available over HTTP, see `admin_and_tooling_api.md`.
 
 ---
 

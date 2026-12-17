@@ -21,7 +21,7 @@ bound later via `request_clip` with `activate: true` over the WebSocket.
 ```json
 {
     "user_id": "string",
-    "language": "string  // ISO 639-1, e.g. 'nl'"
+    "language": "string  // ISO 639-1, e.g. 'nl'; replaced by the scenario's language once a scenario starts"
 }
 ```
 
@@ -167,7 +167,7 @@ at any point during the session, including while a clip is playing.
 }
 ```
 
-**AudioChunk** — sent continuously while a clip is playing
+**AudioChunk** — sent while the trainee's response is being recorded
 ```json
 {
   "type": "audio_chunk",
@@ -183,12 +183,31 @@ at any point during the session, including while a clip is playing.
 }
 ```
 
-**ClipEnded** — sent when a scenario clip finishes playing
+**ResponseStarted** — the trainee pressed START RECORDING
+```json
+{ "type": "response_started", "session_id": "string" }
+```
+
+Everything captured for the current clip so far is discarded; the frames and
+chunks that follow are the evaluated response. Send it again to record anew.
+A client that never sends it has everything since the start of the clip
+evaluated (the debug client does this).
+
+**ResponseEnded** — the trainee pressed STOP RECORDING; sent after the last chunk
+```json
+{ "type": "response_ended", "session_id": "string" }
+```
+
+The transcript is finalised right away, so the trainee may take any amount of
+time before `clip_ended`. Audio sent after it is ignored. Both messages are
+ignored outside the ACTIVE state.
+
+**ClipEnded** — sent when the trainee submits the response to a clip
 ```json
 {
   "type": "clip_ended",
   "session_id": "string",
-  "clip_id": "string  // the clip that just finished"
+  "clip_id": "string  // the clip that was responded to"
 }
 ```
 
@@ -235,8 +254,10 @@ receiving this message.
   "session_id": "string",
   "clip_id": "string",
   "scenario_id": "string",
-  "video_url": "string  // browser-relative path, e.g. /scenarios/scenario_01/clip_01_intro.mp4",
+  "audio_url": "string | null  // relative to the App base URL, e.g. audio/<file>; null = no audio yet",
+  "aggression_level": "1 | 2 | 3 | 4  // selects the looping face animation",
   "transcript": "string",
+  "translation": "string | null  // shown under the transcript",
   "notable_features": ["string"],
   "branch_conditions": [
     {
@@ -248,9 +269,9 @@ receiving this message.
 }
 ```
 
-`video_url` is a browser-relative path served by the client Nginx container
-from the mounted scenarios directory. The client resolves it against its own
-origin — no cross-origin request is needed.
+`audio_url` is served by the App container (`GET /audio/{file}`, public) and
+must be resolved against the App base URL. It is usually cross-origin, so an
+`<audio>` element that feeds Web Audio needs `crossorigin="anonymous"`.
 
 **SessionUpdate** — sent when a transcript segment arrives from the Transcription container
 ```json
@@ -278,8 +299,7 @@ Show it after `transcript` (e.g. dimmed). It is never evaluated.
 ```
 
 `end_of_turn` is sent after `TURN_SILENCE_MS` (Transcription container,
-default 3 s) of silence following speech. The demo client ends the response
-phase on it when the student spoke during that phase (`VITE_END_ON_SILENCE`).
+default 3 s) of silence following speech. The current demo client ignores it.
 
 `queue_position` is always `null` in server-sent `SessionUpdate` messages.
 Queue position is communicated via `session_ready` (on promotion) and the
@@ -295,7 +315,8 @@ in production.
   "candidates": [
     {
       "clip_id": "string",
-      "video_url": "string",
+      "audio_url": "string | null",
+      "aggression_level": "1 | 2 | 3 | 4",
       "transcript": "string",
       "notable_features": ["string"],
       "branch_conditions": [

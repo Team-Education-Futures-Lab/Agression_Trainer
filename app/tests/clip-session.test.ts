@@ -27,8 +27,10 @@ function makeClip(clipId = "clip_01"): ClipMetadata {
     return {
         clip_id:                  clipId,
         scenario_id:              "scenario_01",
-        video_url:                `/scenarios/scenario_01/${clipId}.mp4`,
+        audio_url:                `audio/${clipId}`,
+        aggression_level:         2,
         transcript:               "Test transcript",
+        translation:               null,
         clip_duration_seconds:    10.0,
         notable_features:         [],
         scoring_mode:             "rubric",

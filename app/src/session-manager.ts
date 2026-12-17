@@ -106,14 +106,15 @@ export class SessionManager {
     }
 
     /**
-     * Binds a scenario to the session. Called when the first request_clip
+     * Binds a scenario, and its language, to the session. Called when the first request_clip
      * { activate: true } is received. No-op if the scenario is already set
      * (guards against duplicate calls during a resumed session).
      */
-    setScenario(sessionId: string, scenarioId: string): void {
+    setScenario(sessionId: string, scenarioId: string, language: string): void {
         const ctx = this.sessions.get(sessionId);
         if (!ctx || ctx.scenario_id !== null) return;
         ctx.scenario_id = scenarioId;
+        ctx.language    = language;
     }
 
     setCurrentClip(sessionId: string, clipId: string): void {

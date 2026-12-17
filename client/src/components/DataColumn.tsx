@@ -112,7 +112,7 @@ export function DataColumn({
                     ? clipCandidates.map(c => (
                         <div key={c.clip_id} style={st.candidateRow}>
                             <span style={st.mono}>{c.clip_id}</span>
-                            <span style={st.dimText} title={c.video_url}>{c.video_url}</span>
+                            <span style={st.dimText} title={c.audio_url ?? undefined}>level {c.aggression_level} · {c.audio_url ?? "no audio"}</span>
                             <button
                                 style={{ ...st.btn, ...st.btnSmall }}
                                 onClick={() => {

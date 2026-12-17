@@ -14,7 +14,7 @@
 //     shows console lines or a typed message instead of the bar, with an
 //     optional button (RETRY / CANCEL) at its right.
 //
-// Preview: demo.html?preview=variants-loading&v=1
+// Preview: demo?preview=variants-loading&v=1
 // =============================================================================
 
 import { useEffect, useRef, useState } from "react";

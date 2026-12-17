@@ -23,9 +23,9 @@ No ML models are loaded here — all processing is delegated to the Evaluation, 
 
 **`SessionManager`** — owns session state. Tracks every session from creation through completion or expiry, enforces capacity limits, manages the waiting queue, and preserves session state across dropped connections within the recovery window. Admin sessions (created with a valid admin JWT via `POST /auth/login`) bypass entry-clip restrictions and receive debug data after each clip.
 
-**`Coordinator`** — coordinates the data pipeline for each active session. Creates one `ClipSession` per clip, routes incoming frames and audio into it, calls `flush()` on `ClipEnded`, awaits the resolved `AnalysisWindow`, and dispatches it to the Evaluation container. Adds `X-Debug: true` to the evaluation request for admin sessions and stores the returned debug payload for the `ClipController` to forward. Threads the session language through to every `ClipSession` so the Transcription container uses the correct Whisper language for each session.
+**`Coordinator`** — coordinates the data pipeline for each active session. Creates one `ClipSession` per clip, routes incoming frames and audio into it, calls `flush()` on `ClipEnded`, replaces it with a fresh one when the trainee (re)starts recording, awaits the resolved `AnalysisWindow`, and dispatches it to the Evaluation container. Adds `X-Debug: true` to the evaluation request for admin sessions and stores the returned debug payload for the `ClipController` to forward. Threads the scenario language through to every `ClipSession` so the Transcription container uses the correct Whisper language for each session.
 
-**`ClipSession`** — owns the full lifecycle of one clip's relationship with the Transcription service. Opens a WebSocket to the Transcription container on construction (with the session language as a query parameter), forwards audio chunks, accumulates frames, MFCCs, and transcript segments, and resolves as a thenable with a complete `AnalysisWindow` once the Transcription service emits a final transcript segment. One `ClipSession` is created per clip.
+**`ClipSession`** — owns the full lifecycle of one clip's relationship with the Transcription service. Opens a WebSocket to the Transcription container on construction (with the session language as a query parameter), forwards audio chunks, accumulates frames, MFCCs, and transcript segments, and resolves as a thenable with a complete `AnalysisWindow` once the Transcription service emits a final transcript segment. One `ClipSession` is created per clip, plus one per recording.
 
 **`ClipController`** — owns the clip transition sequence. On receiving a `ClipEnded` message it flushes the coordinator (finalising transcript and dispatching to Evaluation), reads the clip score from the single `BehaviourResult`, resolves the next clip from branch conditions, appends a `ConversationTurn` to session history, resets both buffers, sends `clip_selected`, and (for admin sessions) immediately follows with a `debug_eval` message. Then either advances to the next clip or triggers feedback and ends the session.
 
@@ -33,7 +33,7 @@ No ML models are loaded here — all processing is delegated to the Evaluation, 
 
 **`ServiceRouter`** — generic session-pinned router for any multi-instance backend service. Uses FNV-1a hashing so the same session ID always resolves to the same instance. Used by `Coordinator` for both Evaluation and Transcription URL resolution.
 
-**`FileScenarioLoader`** — reads all scenario subdirectories at startup, parses and validates each `metadata.json`, and throws at construction time if any scenario is misconfigured. Implements `ScenarioLoader` — swap with any other implementation without touching the rest of the codebase.
+**`ScenarioStore`** — scenarios in SQLite (`$DATA_DIR/scenarios.db`), voice clips as files in `$DATA_DIR/audio`. `scenario-routes.ts` exposes it over HTTP, `scenario-validation.ts` holds the rules a scenario must meet, and `scenario-import.ts` imports the files in `SCENARIOS_DIR` once, when the database is new.
 
 `main.ts` wires these components together and handles the HTTP and WebSocket surface. Route handlers are intentionally thin — they translate between HTTP/WebSocket and the internal API with no business logic of their own.
 
@@ -50,7 +50,7 @@ See `docs/api_contract.md` for the full wire format. See `docs/admin_and_tooling
 | `POST` | `/session/:id/end`     | End a session explicitly (abnormal path only)                                                                        |
 | `GET`  | `/session/:id/queue`   | Poll queue position                                                                                                  |
 | `GET`  | `/scenarios/:id/clips` | List all clips in a scenario (debugging and tooling)                                                                 |
-| `POST` | `/scenarios`           | Upload a new scenario without restarting (admin JWT required)                                                        |
+| —      | `/scenarios`, `/audio` | Manage scenarios and voice clips (admin JWT required); see `docs/admin_and_tooling_api.md`                           |
 | `WS`   | `/ws/:session_id`      | Stream frames and audio, receive transcript updates and feedback                                                     |
 | `GET`  | `/health`              | Aggregated health across evaluation, transcription, and feedback                                                     |
 
@@ -60,9 +60,11 @@ See `docs/api_contract.md` for the full wire format. See `docs/admin_and_tooling
 |-----------------|--------------------|---------------------------------------------------------------------------------------------------------------------------------|
 | Client → Server | `video_frame`      | Landmark data from MediaPipe                                                                                                    |
 | Client → Server | `audio_chunk`      | PCM audio and pre-computed MFCCs                                                                                                |
-| Client → Server | `clip_ended`       | Signals that a clip has finished playing                                                                                        |
+| Client → Server | `response_started` | The trainee started recording: discard what was captured for this clip so far                                                   |
+| Client → Server | `response_ended`   | The trainee stopped recording: finalise the transcript                                                                          |
+| Client → Server | `clip_ended`       | The trainee submitted the response                                                                                              |
 | Client → Server | `get_scenarios`    | Request the list of available scenarios                                                                                         |
-| Client → Server | `request_clip`     | Request clip metadata and video URL, with optional activation                                                                   |
+| Client → Server | `request_clip`     | Request clip metadata and audio URL, with optional activation                                                                   |
 | Server → Client | `session_update`   | Accumulated committed transcript so far plus the provisional `partial` of the utterance being spoken                            |
 | Server → Client | `speech_activity`  | Voice-activity event relayed from Transcription: `speech_start`, `utterance_end`, `end_of_turn` (3 s silence after speech)      |
 | Server → Client | `clip_candidates`  | Full clip data for every possible next clip, sent immediately on `clip_ended` for parallel preloading                           |
@@ -88,7 +90,7 @@ Copy `.env.example` to `.env` and adjust as needed. All variables have defaults 
 | `INTERNAL_API_KEY`         | required  | Shared secret sent as `Authorization: Bearer` on all requests to AI services. Generate with `openssl rand -hex 32`                                                               |
 | `JWT_SECRET`               | required  | Secret used to sign and verify JWTs. Generate with `openssl rand -hex 32`. All users are signed out if this value changes.                                                       |
 | `JWT_EXPIRY`               | `8h`      | JWT lifetime. Supports shorthand: `8h`, `30m`, `1d`. Default of 8 hours covers a school day.                                                                                     |
-| `DATA_DIR`                 | required  | Directory inside the container where `auth.db` is stored. Must be a bind-mounted path. Set to `/app/data`; mapped from `./data/` on the host.                                    |
+| `DATA_DIR`                 | required  | Directory inside the container where `auth.db`, `scenarios.db` and `audio/` are stored. Must be a bind-mounted path. Set to `/app/data`; mapped from `./data/` on the host.                                    |
 | `ALLOW_REGISTRATION`       | `false`   | When `true`, `POST /auth/register` is open for unauthenticated requests. Keep `false` in production.                                                                             |
 | `BOOTSTRAP_ADMIN_USERNAME` | _(unset)_ | Creates the first admin account on startup when the users table is empty. Unset after first login is confirmed.                                                                  |
 | `BOOTSTRAP_ADMIN_PASSWORD` | _(unset)_ | Password for the bootstrap admin (minimum 8 characters). Unset after first login is confirmed.                                                                                   |
@@ -148,7 +150,8 @@ Tests live in `tests/` and are written with Vitest. Run the full suite with `npm
 | `tests/clip-controller.test.ts` | Clip transition sequence, branch resolution, turn construction, terminal and non-terminal paths, `debug_eval` message for admin sessions |
 | `tests/feedback-client.test.ts` | SSE token streaming, request shape, failure handling                                                                                     |
 | `tests/service-router.test.ts`  | Session pinning, instance distribution, WebSocket URL conversion                                                                         |
-| `tests/scenario-loader.test.ts` | Scenario loading, metadata validation, error cases                                                                                       |
+| `tests/scenario-store.test.ts`  | Scenario storage, audio pruning, validation, one-time file import                                                                        |
+| `tests/scenario-routes.test.ts` | Scenario management and audio endpoints, admin access                                                                                    |
 
 Time-dependent tests use `vi.useFakeTimers()` so recovery windows and session timeouts can be tested without real delays. Outbound HTTP calls are stubbed with `vi.stubGlobal("fetch", vi.fn())`. WebSocket connections in `ClipSession` tests are driven via an injected mock factory.
 

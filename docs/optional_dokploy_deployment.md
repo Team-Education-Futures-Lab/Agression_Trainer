@@ -29,7 +29,7 @@ the `VITE_*` values set in the **Build Args** tab.
 | Area | What Dokploy solves | Why it matters here |
 |------|---------------------|---------------------|
 | **TLS + domains** | Traefik with automatic Let's Encrypt certificates; bind a domain per service in the UI | [`architecture.md`](architecture.md) explicitly states that multi-server TLS must be handled "at the infrastructure layer" (Caddy or a reverse proxy). The client needs public `VITE_APP_HTTP_URL` / `wss://` URLs; Traefik handles the WebSocket upgrade and HTTPS with no certificate management inside the containers. |
-| **Git-based deploy** | Push to the branch → rebuild + redeploy, with rollback | Scenario content is managed through Git (`scenarios/**/*.mp4` via Git LFS). "Add a new scenario" becomes commit + push instead of SSH + `docker compose up --build`. |
+| **Git-based deploy** | Push to the branch → rebuild + redeploy, with rollback | Code changes go live with a push instead of SSH + `docker compose up --build`. Scenarios are managed in `/admin`, not through Git. |
 | **Env / secrets management** | UI for `INTERNAL_API_KEY`, `JWT_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD`, and the `VITE_*` build args | `dokploy-compose.yml` is already written for this: only a handful of secrets in the UI, everything else baked-in defaults. |
 | **Operability without the CLI** | Logs, restart, redeploy, health, resource graphs in a browser | Matches the audience described in the docs ("IT departments never need to touch application code"). Day-to-day operation needs no CLI knowledge. |
 | **Auto-restart / healthchecks** | Restart on crash; a deploy only goes live once the healthcheck passes | The Compose healthchecks already exist; Dokploy makes them visible and actionable. |

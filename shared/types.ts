@@ -22,6 +22,13 @@ export interface Landmark {
 export type WindowID = string;
 
 /**
+ * How aggressive the actor sounds in an audio clip, set by the admin.
+ * 1 = calm … 4 = most aggressive. The client plays one looping face animation
+ * per level (see client/src/demo/faceVideos.ts).
+ */
+export type AggressionLevel = 1 | 2 | 3 | 4;
+
+/**
  * A matrix of Mel-frequency cepstral coefficients.
  * Rows are time frames, columns are the 13 MFCC coefficients (Meyda default).
  * Shape: [n_frames][13]
@@ -91,7 +98,31 @@ export interface AudioChunk {
 }
 
 /**
- * Sent by the client when a scenario clip finishes playing.
+ * The trainee pressed START RECORDING: everything captured for this clip so far
+ * is discarded (the actor's own voice, or an earlier take), and what follows is
+ * the response that will be evaluated. Send it before the first frame or chunk
+ * of the response; it may be sent again to record the response anew.
+ *
+ * Optional: a client that never sends it has everything since the start of the
+ * clip evaluated (the debug client at `/`).
+ */
+export interface ResponseStarted {
+    type: "response_started";
+    session_id: string;
+}
+
+/**
+ * The trainee pressed STOP RECORDING, sent after the last chunk of the response.
+ * The transcript is finalised right away, so the trainee can take any amount of
+ * time to review the recording before `clip_ended`. Audio sent after it is ignored.
+ */
+export interface ResponseEnded {
+    type: "response_ended";
+    session_id: string;
+}
+
+/**
+ * Sent by the client when the trainee submits the response to a clip.
  *
  * The App container uses this to:
  *   1. Immediately send `clip_candidates` for all possible next clips
@@ -113,7 +144,7 @@ export interface ClipEnded {
 }
 
 /**
- * Requests clip metadata and video URL from the App container.
+ * Requests clip metadata and the audio URL from the App container.
  *
  * `activate: true` — the client intends to play this clip. On a fresh session
  * this also binds the scenario and transitions the session from CONNECTING to
@@ -143,7 +174,14 @@ export interface GetScenarios {
     session_id: string;
 }
 
-export type ClientMessage = VideoFrame | AudioChunk | ClipEnded | RequestClip | GetScenarios;
+export type ClientMessage =
+    | VideoFrame
+    | AudioChunk
+    | ResponseStarted
+    | ResponseEnded
+    | ClipEnded
+    | RequestClip
+    | GetScenarios;
 
 // ─── Server → Client (WebSocket) ─────────────────────────────────────────────
 
@@ -216,7 +254,7 @@ export interface ScenarioSummary {
 /**
  * Sent in response to a `request_clip` message.
  * Contains all information the client needs to load and display the clip,
- * including the video URL and branch conditions for preloading candidates.
+ * including the audio URL and branch conditions for preloading candidates.
  *
  * Does not include rubric or scoring fields from ClipMetadata — those are
  * evaluation/feedback-internal and must not be exposed to the student.
@@ -227,13 +265,16 @@ export interface ClipData {
     clip_id: string;
     scenario_id: string;
     /**
-     * Browser-relative URL path for the video file.
-     * Served by the client Nginx container from the mounted scenarios directory.
-     * e.g. `/scenarios/scenario_01/clip_01_intro.mp4`
+     * URL of the actor's voice clip, relative to the App container's base URL
+     * (e.g. `audio/3f2a…`). Null when no audio has been uploaded for this clip.
      */
-    video_url: string;
+    audio_url: string | null;
+    /** Selects the looping face animation shown while the audio plays. */
+    aggression_level: AggressionLevel;
     /** Verbatim transcript of the dialogue in this clip. */
     transcript: string;
+    /** Translation shown under the transcript, or null when there is none. */
+    translation: string | null;
     /** Observable behaviors of the actor in the clip relevant to de-escalation. */
     notable_features: string[];
     branch_conditions: BranchCondition[];
@@ -260,8 +301,10 @@ export interface ClipCandidates {
  */
 export interface ClipCandidateData {
     clip_id: string;
-    video_url: string;
+    audio_url: string | null;
+    aggression_level: AggressionLevel;
     transcript: string;
+    translation: string | null;
     notable_features: string[];
     branch_conditions: BranchCondition[];
 }
@@ -458,7 +501,7 @@ export type ServerMessage =
  */
 export interface CreateSessionRequest {
     user_id: string;
-    /** ISO 639-1 language code, e.g. `"nl"`. */
+    /** ISO 639-1 code. Replaced by the scenario's language once a scenario starts. */
     language: string;
 }
 
@@ -551,7 +594,7 @@ export interface ScoreRange {
  * Forwarded in full to the Evaluation container as part of `AnalysisWindow`.
  * A subset of fields (excluding all evaluation-only scoring fields) is
  * forwarded to the Feedback container as part of `ConversationTurn`.
- * `video_url` is constructed by the App and ignored by both AI containers.
+ * `audio_url` is constructed by the App and ignored by both AI containers.
  *
  * See `docs/scenario_schema.md` for field propagation details.
  */
@@ -559,18 +602,20 @@ export interface ClipMetadata {
     clip_id: string;
     scenario_id: string;
     /**
-     * Browser-relative URL path for the video file.
+     * URL of the actor's voice clip, relative to the App container's base URL.
      * Constructed by the App container; ignored by Evaluation and Feedback.
-     * e.g. `/scenarios/scenario_01/clip_01_intro.mp4`
+     * Null when no audio has been uploaded.
      */
-    video_url: string;
+    audio_url: string | null;
+    /** Aggression level of the voice clip; selects the client's face animation. */
+    aggression_level: AggressionLevel;
     /** Verbatim transcript of the actor's dialogue in this clip. */
     transcript: string;
+    /** Optional translation for the trainee; not used by Evaluation or Feedback. */
+    translation: string | null;
     /**
-     * Expected duration of the clip in seconds.
-     * Used by the Evaluation container to normalise rate-based signals
-     * (silence_ratio, speech_pace, head_nod_frequency).
-     * The Evaluation container does not read video files.
+     * Duration of the voice clip in seconds. The Evaluation container only uses
+     * it when AnalysisWindow.response_duration_seconds is 0.
      */
     clip_duration_seconds: number;
     /**
@@ -620,6 +665,53 @@ export interface ClipMetadata {
     branch_conditions: BranchCondition[];
 }
 
+/**
+ * One clip as stored in the scenario database and edited in the admin panel.
+ * The App turns it into ClipMetadata by adding scenario_id and audio_url.
+ */
+export interface ScenarioClip extends Omit<ClipMetadata, "scenario_id" | "audio_url"> {
+    /** Name of the uploaded file in DATA_DIR/audio, or null while none has been uploaded. */
+    audio_file: string | null;
+}
+
+/** A complete scenario as stored in the database and edited in the admin panel. */
+export interface Scenario {
+    scenario_id:         string;
+    title:               string;
+    description:         string;
+    /**
+     * `"nl"` or `"en"`: the language of the voice clips and of the trainee.
+     * Used for transcription, phrase recognition and the debrief.
+     */
+    language:            string;
+    /** clip_id of the first clip. */
+    entry_clip:          string;
+    /** Null when not set; see FeedbackRequest. */
+    coaching_context:    string | null;
+    learning_objectives: string[];
+    target_audience:     string | null;
+    clips:               ScenarioClip[];
+}
+
+/** One row of the admin panel's scenario list (GET /scenarios). */
+export interface ScenarioListItem {
+    scenario_id:         string;
+    title:               string;
+    /** True for the one scenario the student demo plays. */
+    active:              boolean;
+    clip_count:          number;
+    clips_without_audio: number;
+    updated_at:          string;
+}
+
+/** Response of POST /audio (upload + automatic transcription). */
+export interface AudioUploadResponse {
+    audio_file:          string;
+    /** Null when the transcription service was unavailable. */
+    transcript:          string | null;
+    duration_seconds:    number | null;
+}
+
 // ─── Evaluation — cross-container requests ───────────────────────────────────
 
 /**
@@ -637,6 +729,13 @@ export interface AnalysisWindow {
     mfccs:         MfccMatrix;
     /** Complete transcript of the student's response for this clip. */
     transcript:    string;
+    /**
+     * Length of the recorded response, from the audio received. silence_ratio is
+     * measured against this. 0 when no audio was received.
+     */
+    response_duration_seconds: number;
+    /** Scenario language; selects the phrase lists for lexical_markers. */
+    language:      string;
     /**
      * Word-level timings for the student's response, accumulated from all
      * TranscriptMessages received during the clip. Times are session-level
@@ -685,8 +784,8 @@ export interface SignalSummary {
      */
     facing_ratio: number;
     /**
-     * Fraction of clip_duration_seconds where no student speech was detected.
-     * Computed from word timing boundaries vs. declared clip duration.
+     * Fraction of the recorded response where no student speech was detected.
+     * Computed from word timings vs. response_duration_seconds.
      * Requires word timings from the Transcription container; falls back to 0.0
      * when words are unavailable (stub pool or empty transcript).
      */

@@ -3,7 +3,7 @@ import { ClipController } from "../src/clip-controller.js";
 import type { ClipEnded, ClipMetadata, BehaviourResult } from "@ar-training/shared";
 import type { SessionManager } from "../src/session-manager.js";
 import type { Coordinator } from "../src/coordinator.js";
-import type { ScenarioLoader } from "../src/scenario-loader.js";
+import type { ScenarioStore } from "../src/scenario-store.js";
 import type { FeedbackClient } from "../src/feedback-client.js";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -12,8 +12,10 @@ function makeClip(clipId: string, nextClip: string | null = null): ClipMetadata 
     return {
         clip_id:                  clipId,
         scenario_id:              "scenario_01",
-        video_url:                `/scenarios/scenario_01/${clipId}.mp4`,
+        audio_url:                `audio/${clipId}`,
+        aggression_level:         2,
         transcript:               "Test transcript",
+        translation:               null,
         clip_duration_seconds:    10.0,
         notable_features:         [],
         scoring_mode:             "rubric",
@@ -90,17 +92,10 @@ function makeMockCoord(overrides: Partial<Coordinator> = {}): Coordinator {
     } as unknown as Coordinator;
 }
 
-function makeMockScenarios(clip: ClipMetadata | null = makeClip("clip_01")): ScenarioLoader {
+function makeMockScenarios(clip: ClipMetadata | null = makeClip("clip_01")): ScenarioStore {
     return {
         getClip:               vi.fn().mockReturnValue(clip),
-        getEntryClip:          vi.fn(),
-        listScenarios:         vi.fn().mockReturnValue([]),
-        getClipVideoUrl:       vi.fn(),
-        getCoachingContext:    vi.fn(),
-        getLearningObjectives: vi.fn(),
-        getTargetAudience:     vi.fn(),
-        listClips:             vi.fn().mockReturnValue([]),
-    } as unknown as ScenarioLoader;
+    } as unknown as ScenarioStore;
 }
 
 function makeMockFeedback(): FeedbackClient {
@@ -267,14 +262,7 @@ describe("ClipController", () => {
                     .mockReturnValueOnce(currentClip)
                     .mockReturnValueOnce(candidateClip)
                     .mockReturnValueOnce(candidateClip),
-                getEntryClip:          vi.fn(),
-                listScenarios:         vi.fn().mockReturnValue([]),
-                getClipVideoUrl:       vi.fn(),
-                getCoachingContext:    vi.fn(),
-                getLearningObjectives: vi.fn(),
-                getTargetAudience:     vi.fn(),
-                listClips:             vi.fn().mockReturnValue([]),
-            } as unknown as ScenarioLoader;
+            } as unknown as ScenarioStore;
             const ctrl   = new ClipController(makeMockSessions(), makeMockCoord(), scenarios, makeMockFeedback());
             const sendFn = vi.fn();
 
@@ -331,7 +319,7 @@ describe("ClipController", () => {
             expect(selected.clip_id).toBeNull();
         });
 
-        it("clip_candidates includes video_url for each candidate", async () => {
+        it("clip_candidates includes audio_url and aggression_level for each candidate", async () => {
             const currentClip   = makeClip("clip_01", "clip_02");
             const candidateClip = makeClip("clip_02");
             const scenarios = {
@@ -339,21 +327,15 @@ describe("ClipController", () => {
                     .mockReturnValueOnce(currentClip)
                     .mockReturnValueOnce(candidateClip)
                     .mockReturnValueOnce(candidateClip),
-                getEntryClip:          vi.fn(),
-                listScenarios:         vi.fn().mockReturnValue([]),
-                getClipVideoUrl:       vi.fn(),
-                getCoachingContext:    vi.fn(),
-                getLearningObjectives: vi.fn(),
-                getTargetAudience:     vi.fn(),
-                listClips:             vi.fn().mockReturnValue([]),
-            } as unknown as ScenarioLoader;
+            } as unknown as ScenarioStore;
             const ctrl   = new ClipController(makeMockSessions(), makeMockCoord(), scenarios, makeMockFeedback());
             const sendFn = vi.fn();
 
             await ctrl.handleClipEnded("s1", makeClipEndedMsg("s1", "clip_01"), sendFn);
 
             const candidates = sendFn.mock.calls.find(c => c[0].type === "clip_candidates")[0];
-            expect(candidates.candidates[0].video_url).toBe("/scenarios/scenario_01/clip_02.mp4");
+            expect(candidates.candidates[0].audio_url).toBe("audio/clip_02");
+            expect(candidates.candidates[0].aggression_level).toBe(2);
         });
     });
 
@@ -508,14 +490,7 @@ describe("ClipController", () => {
                     .mockReturnValueOnce(makeClip("clip_01", "clip_02"))
                     .mockReturnValueOnce(nextClip)
                     .mockReturnValueOnce(nextClip),
-                getEntryClip:          vi.fn(),
-                listScenarios:         vi.fn().mockReturnValue([]),
-                getClipVideoUrl:       vi.fn(),
-                getCoachingContext:    vi.fn(),
-                getLearningObjectives: vi.fn(),
-                getTargetAudience:     vi.fn(),
-                listClips:             vi.fn().mockReturnValue([]),
-            } as unknown as ScenarioLoader;
+            } as unknown as ScenarioStore;
             const coord = makeMockCoord();
             const ctrl  = new ClipController(makeMockSessions(), coord, scenarios, makeMockFeedback());
 

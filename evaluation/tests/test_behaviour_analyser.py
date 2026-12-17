@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import asyncio
 import re
 import sys
 import os
@@ -44,7 +45,7 @@ from interfaces import (
 # functions with no model dependency.
 from behaviour_analyser import (
     _arousal_valence_to_emotion,
-    _AudioEmotionResult,
+    _AudioResult,
     _compute_peak_frequency,
     _estimate_fps,
     _count_syllables_nl,
@@ -159,13 +160,16 @@ def make_window(
     )
 
 
-def _fixed_audio_result() -> _AudioEmotionResult:
-    return _AudioEmotionResult(
+def _fixed_audio_result() -> _AudioResult:
+    return _AudioResult(
         arousal          = 0.6,
         valence          = -0.3,
         dominant_emotion = "anxious",
         vocal_tension    = 0.7,
-        energy_var_norm  = 0.4,
+        f0_mean          = 30.0,
+        f0_std           = 0.2,
+        energy_mean      = 0.5,
+        hnr_mean         = 5.0,
     )
 
 
@@ -443,25 +447,13 @@ class TestStageB:
 
 class TestStageC:
     def _make_analyser(self, sentiment_label: str = "neutral") -> BehaviourAnalyser:
-        from behaviour_analyser import _load_analyser_config
+        from behaviour_analyser import _compile_lexical_patterns, _load_analyser_config
         from pathlib import Path
         toml_path = Path(__file__).parent.parent / "evaluation_config.toml"
         with patch("behaviour_analyser.BehaviourAnalyser.__init__", return_value=None):
             analyser = BehaviourAnalyser.__new__(BehaviourAnalyser)
         _, lexical = _load_analyser_config(toml_path)
-        analyser._lexical_patterns = []
-        for phrase in lexical.empathy_phrases:
-            analyser._lexical_patterns.append(
-                ("empathy_phrase", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
-        for phrase in lexical.open_question_phrases:
-            analyser._lexical_patterns.append(
-                ("open_question", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
-        for phrase in lexical.validation_phrases:
-            analyser._lexical_patterns.append(
-                ("validation", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
+        analyser._lexical_patterns = _compile_lexical_patterns(lexical)
         analyser._sentiment_pipeline = MagicMock(
             return_value=[{"label": sentiment_label, "score": 0.9}]
         )
@@ -476,7 +468,7 @@ class TestStageC:
         assert result.speech_duration_s    == 0.0
         assert result.word_count           == 0
 
-    def test_non_empty_transcript_without_words_uses_clip_duration(self):
+    def test_non_empty_transcript_without_words_uses_response_duration(self):
         analyser = self._make_analyser("neutral")
         result   = analyser._stage_c("hallo wereld", [], 10.0)
         assert result.speech_pace   > 0.0
@@ -531,6 +523,14 @@ class TestStageC:
         result   = analyser._stage_c("je hebt gelijk dat dit frustrerend is", [], 10.0)
         assert len(result.lexical_markers) > 0
 
+    def test_phrases_follow_the_scenario_language(self):
+        analyser = self._make_analyser("neutral")
+        english  = "I understand. You're right. What happened?"
+        assert analyser._stage_c(english, [], 10.0, "en").lexical_markers == [
+            "empathy_phrase", "open_question", "validation",
+        ]
+        assert analyser._stage_c(english, [], 10.0, "nl").lexical_markers == []
+
     def test_no_markers_in_neutral_transcript(self):
         analyser = self._make_analyser("neutral")
         result   = analyser._stage_c("dit is gewoon een zin", [], 10.0)
@@ -547,25 +547,13 @@ class TestStageC:
         assert result.response_tone == "negative"
 
     def test_sentiment_failure_falls_back_to_neutral(self):
-        from behaviour_analyser import _load_analyser_config
+        from behaviour_analyser import _compile_lexical_patterns, _load_analyser_config
         from pathlib import Path
         toml_path = Path(__file__).parent.parent / "evaluation_config.toml"
         with patch("behaviour_analyser.BehaviourAnalyser.__init__", return_value=None):
             analyser = BehaviourAnalyser.__new__(BehaviourAnalyser)
         _, lexical = _load_analyser_config(toml_path)
-        analyser._lexical_patterns = []
-        for phrase in lexical.empathy_phrases:
-            analyser._lexical_patterns.append(
-                ("empathy_phrase", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
-        for phrase in lexical.open_question_phrases:
-            analyser._lexical_patterns.append(
-                ("open_question", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
-        for phrase in lexical.validation_phrases:
-            analyser._lexical_patterns.append(
-                ("validation", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
+        analyser._lexical_patterns = _compile_lexical_patterns(lexical)
         analyser._sentiment_pipeline = MagicMock(side_effect=RuntimeError("model error"))
         result = analyser._stage_c("een transcript", [], 10.0)
         assert result.response_tone        == "neutral"
@@ -576,7 +564,7 @@ class TestStageC:
 
 class TestScorer:
     def _make_analyser(self) -> BehaviourAnalyser:
-        from behaviour_analyser import _load_analyser_config
+        from behaviour_analyser import _compile_lexical_patterns, _load_analyser_config
         from pathlib import Path
         toml_path = Path(__file__).parent.parent / "evaluation_config.toml"
         with patch("behaviour_analyser.BehaviourAnalyser.__init__", return_value=None):
@@ -843,7 +831,7 @@ class TestDebugStagesBuilder:
             self._make_transcript_result(),
             self._make_scorer_result(),
         )
-        assert "stage_a_audio_emotion"       in stages
+        assert "stage_a_audio_prosodic"       in stages
         assert "stage_b_landmark_features"   in stages
         assert "stage_c_transcript_features" in stages
         assert "scorer"                      in stages
@@ -856,11 +844,10 @@ class TestDebugStagesBuilder:
             self._make_transcript_result(),
             self._make_scorer_result(),
         )
-        a = stages["stage_a_audio_emotion"]
+        a = stages["stage_a_audio_prosodic"]
         assert a["arousal"]             == pytest.approx(0.6)
         assert a["valence"]             == pytest.approx(-0.3)
-        assert a["audio_emotion_label"] == "anxious"
-        assert "energy_var_norm"        in a
+        assert "energy_mean"        in a
 
     def test_stage_b_fields(self):
         analyser = self._make_analyser()
@@ -929,7 +916,7 @@ class TestAnalyseIntegration:
     """
 
     def _make_analyser_with_mocks(self) -> BehaviourAnalyser:
-        from behaviour_analyser import _load_analyser_config
+        from behaviour_analyser import _compile_lexical_patterns, _load_analyser_config
         from pathlib import Path
         toml_path = Path(__file__).parent.parent / "evaluation_config.toml"
         with patch("behaviour_analyser.BehaviourAnalyser.__init__", return_value=None):
@@ -943,25 +930,21 @@ class TestAnalyseIntegration:
 
         analyser._stage_a = MagicMock(return_value=_fixed_audio_result())
 
-        analyser._lexical_patterns = []
-        for phrase in lexical.empathy_phrases:
-            analyser._lexical_patterns.append(
-                ("empathy_phrase", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
-        for phrase in lexical.open_question_phrases:
-            analyser._lexical_patterns.append(
-                ("open_question", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
-        for phrase in lexical.validation_phrases:
-            analyser._lexical_patterns.append(
-                ("validation", re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
-            )
+        analyser._lexical_patterns = _compile_lexical_patterns(lexical)
 
         analyser._sentiment_pipeline = MagicMock(
             return_value=[{"label": "neutral", "score": 0.9}]
         )
 
         return analyser
+
+    def test_silence_is_measured_against_the_response_not_the_clip(self):
+        words  = [WordTiming(word="rustig", start=1.0, end=9.0)]
+        window = make_window(transcript="rustig", words=words,
+                             metadata=make_clip_metadata(clip_duration_seconds=3.0))
+        window.response_duration_seconds = 20.0
+        result, _ = asyncio.run(self._make_analyser_with_mocks().analyse(window))
+        assert result.signal_summary.silence_ratio == pytest.approx(0.6)
 
     @pytest.mark.asyncio
     async def test_analyse_returns_tuple(self):
@@ -990,7 +973,7 @@ class TestAnalyseIntegration:
         analyser = self._make_analyser_with_mocks()
         window   = make_window(metadata=make_clip_metadata())
         _, stages = await analyser.analyse(window, collect_debug=True)
-        assert "stage_a_audio_emotion"       in stages
+        assert "stage_a_audio_prosodic"       in stages
         assert "stage_b_landmark_features"   in stages
         assert "stage_c_transcript_features" in stages
         assert "scorer"                      in stages

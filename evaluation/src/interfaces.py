@@ -77,7 +77,7 @@ class ClipMetadata:
     clip_id:              str
     scenario_id:          str
     transcript:           str              # verbatim actor dialogue in the clip
-    clip_duration_seconds: float           # declared clip length for rate-based signal normalisation
+    clip_duration_seconds: float           # length of the actor's clip; only a fallback for response_duration_seconds
     notable_features:     list[str]        # actor behaviour signals, e.g. ["raised_voice"]
     scoring_mode:         str              # "rubric" | "threshold"
     de_escalation_rubric: list[RubricEntry]  # weighted positive signals for this clip
@@ -98,13 +98,13 @@ class WordTiming:
     end time. Produced by the Transcription container and forwarded through the
     App container in AnalysisWindow.
 
-    Times are seconds from clip start (reset on each clip reset), matching the
-    reference frame of clip_metadata.clip_duration_seconds.
+    Times are seconds from the start of the recorded response, matching
+    AnalysisWindow.response_duration_seconds.
     Used to compute silence_ratio and speech_pace from actual speech boundaries.
     """
     word:  str
-    start: float    # seconds from clip start
-    end:   float    # seconds from clip start
+    start: float    # seconds from the start of the response
+    end:   float    # seconds from the start of the response
 
 
 @dataclass
@@ -144,8 +144,10 @@ class AnalysisWindow:
     frames:        list[VideoFrame]
     mfccs:         list[list[float]]  # [n_frames][13], pre-computed by Meyda.js
     transcript:    str              # full Whisper transcript for the student's response
-    words:         list[WordTiming] # session-level word timings; empty when stub pool used
+    words:         list[WordTiming] # word timings from the start of the response; empty when stub pool used
     clip_metadata: ClipMetadata
+    response_duration_seconds: float = 0.0   # length of the recorded response; 0 → clip duration is used
+    language:      str = "nl"       # scenario language; selects the lexical phrase lists
 
 
 # ─── Response ─────────────────────────────────────────────────────────────────
@@ -171,7 +173,7 @@ class SignalSummary:
                                         # 454/323). Computed from MediaPipe face mesh (478
                                         # points) — shoulder landmarks are not available from
                                         # the client's capture pipeline.
-    silence_ratio:      float           # fraction of clip_duration_seconds with no student speech
+    silence_ratio:      float           # fraction of the recorded response with no student speech
     lexical_markers:    list[str]       # rubric category labels detected in the transcript:
                                         # "empathy_phrase", "open_question", "validation"
     response_tone:      str             # "positive" | "neutral" | "negative"

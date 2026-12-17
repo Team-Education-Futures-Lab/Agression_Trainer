@@ -23,7 +23,7 @@ FROM node:22-alpine AS builder
 #   VITE_DEV_TOOLS       Set to "true" to include the developer tools page.
 #                        NEVER set this in a production deployment.
 #
-#   VITE_END_ON_SILENCE  "true" (default) ends the demo's response phase after
+#   VITE_END_ON_SILENCE  Currently unused. Was: end the demo's response phase after
 #                        TURN_SILENCE_MS of silence following speech.
 # ──────────────────────────────────────────────────────────────────────────────
 

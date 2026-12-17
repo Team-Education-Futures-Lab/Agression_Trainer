@@ -54,7 +54,7 @@ cp .env.example .env
 
 ## Tuning configuration
 
-Signal thresholds and Dutch lexical phrase lists are defined in `evaluation_config.toml`, not in code. This file is intended for non-technical tuning by pedagogy coordinators — no Python knowledge is needed. The container refuses to start if any required value is missing or out of range.
+Signal thresholds and the lexical phrase lists per language (`nl`, `en`) are defined in `evaluation_config.toml`, not in code. This file is intended for non-technical tuning by pedagogy coordinators — no Python knowledge is needed. The container refuses to start if any required value is missing or out of range.
 
 The active configuration can be inspected at runtime via `GET /evaluate/debug/config` (requires `INTERNAL_API_KEY`). In a multi-instance deployment, query each instance separately to confirm they are all running identical configuration.
 
@@ -116,7 +116,7 @@ The production `BehaviourAnalyser` runs four stages concurrently where possible:
 
 **Stage B — Landmark feature extraction:** Deterministic signal processing on MediaPipe face mesh and hand landmark arrays. Computes gesture activity, open gesture ratio, head nod frequency, and facing ratio. No model required.
 
-**Stage C — Transcript feature extraction:** Computes silence ratio and speech pace from word timings, matches Dutch de-escalation phrases against a configurable phrase list, and classifies response tone via the multilingual sentiment model.
+**Stage C — Transcript feature extraction:** Computes silence ratio and speech pace from word timings and the length of the recorded response, matches de-escalation phrases against the list for the scenario's language, and classifies response tone via the multilingual sentiment model.
 
 **Scorer:** Maps the computed signals to rubric entries from the clip metadata, applies `rubric` or `threshold` mode scoring, applies any `critical_failures` penalty, and clamps the result to `score_range`.
 

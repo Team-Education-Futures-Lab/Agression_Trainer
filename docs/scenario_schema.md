@@ -1,25 +1,17 @@
 # Scenario Metadata Schema
 
-Scenario metadata is stored as a single JSON file per scenario in the `scenarios/` directory. Each file describes all clips in that scenario, their content, the branching logic that connects them, and the rubric data that drives the Evaluation container's deterministic scorer.
+Scenarios are stored in SQLite (`$DATA_DIR/scenarios.db`), their voice clips as files in `$DATA_DIR/audio`. Both are managed in the admin panel (`/admin`). The stored shape is `Scenario` in `shared/types.ts`. Clip metadata is forwarded to the Evaluation container as part of each `AnalysisWindow` and to the Feedback container as part of each `ConversationTurn`.
 
-The file is loaded once at App container startup by `FileScenarioLoader`. Clip metadata is forwarded to the Evaluation container as part of each `AnalysisWindow` and to the Feedback container as part of each `ConversationTurn`.
+The schema below is the **file format** in `scenarios/*/metadata.json`, which is imported once when the database is new. The fields mean the same in the database, with these differences:
 
----
+| File | Database |
+|---|---|
+| `clips` is an object keyed by clip ID | `clips` is an ordered list; each clip has a `clip_id` |
+| `file`: path of the audio (mp3, m4a, wav, ogg) in the scenario directory; anything else is imported without audio | `audio_file`: name of the file in `$DATA_DIR/audio`, or null |
+| — | `translation`: optional text shown under the transcript, or null |
+| — | `aggression_level` (1 calm – 4 most aggressive): selects the face animation. On import it is derived from `notable_features` (see `app/src/scenario-import.ts`) |
 
-## Directory Structure
-
-```
-scenarios/
-├── scenario_01/
-│   ├── metadata.json       ← schema described below
-│   ├── clip_01_intro.mp4
-│   ├── clip_02_escalated.mp4
-│   ├── clip_02_calm.mp4
-│   ├── clip_03_end_good.mp4
-│   └── clip_03_end_bad.mp4
-├── scenario_02/
-│   └── ...
-```
+Since the trainee hears the actor but no longer sees them, use only audible `notable_features` (`raised_voice`, `calm_voice`, `crying`, `silence`) in new clips: the Feedback LLM is told about them as things the trainee faced.
 
 ---
 
@@ -30,7 +22,7 @@ scenarios/
     "scenario_id": "string — unique identifier, matches directory name",
     "title": "string — human-readable title shown in the UI",
     "description": "string — brief description shown to the student before the session",
-    "language": "string — ISO 639-1 code, e.g. 'nl'",
+    "language": "string — 'nl' or 'en'. Used for transcription, phrase recognition and the debrief.",
     "entry_clip": "string — clip_id of the first clip to play",
 
     "coaching_context": "string (optional) — one or two sentences describing the professional role and situation the student is practising. Passed verbatim to the Feedback LLM prompt. When absent, the Feedback container falls back to a generic de-escalation description.",
@@ -46,7 +38,7 @@ scenarios/
         "<clip_id>": {
             "file": "string — filename relative to the scenario directory",
             "transcript": "string — verbatim transcript of what is said/shown in the clip",
-            "clip_duration_seconds": "float — expected duration of the clip in seconds. Used by the Evaluation container to interpret rate-based signals (speech_pace, silence_ratio, head_nod_frequency) correctly. Must be set by the scenario author; the Evaluation container does not read video files.",
+            "clip_duration_seconds": "float — duration of the voice clip in seconds.",
 
             "notable_features": [
                 "string — observable behaviours of the ACTOR in this clip relevant to de-escalation",
@@ -135,7 +127,7 @@ A free-text description of the MBO level or professional context the scenario ta
 
 #### `clip_duration_seconds`
 
-The expected duration of the clip in seconds. Required. The Evaluation container never reads video files — it receives only landmark frames, MFCCs, and transcript. Without a declared duration it cannot correctly compute `silence_ratio` (which divides non-speech time by total clip time), interpret `speech_pace` in context, or normalise `head_nod_frequency`. Set this to the actual video duration when creating or updating a clip.
+The duration of the voice clip in seconds. Required; the admin panel fills it in on upload. Scoring uses the length of the trainee's recorded response instead, and falls back to this value only when no audio was received.
 
 #### `notable_features`
 
@@ -220,7 +212,7 @@ Use these names in `de_escalation_rubric`, `escalation_rubric`, and `critical_fa
 | `active_listening`    | `head_nod_frequency` (high)  | Student nods and shows physical engagement                       |
 | `open_posture`        | `facing_ratio` (high)        | Student faces forward, shoulders relaxed and symmetric           |
 | `open_gesture`        | `open_gesture_ratio` (high)  | Student's hands are open rather than closed or pointing          |
-| `empathy_phrase`      | `lexical_markers`            | Student uses a recognised Dutch empathy acknowledgement          |
+| `empathy_phrase`      | `lexical_markers`            | Student uses a recognised empathy acknowledgement          |
 | `open_question`       | `lexical_markers`            | Student asks a question that invites the actor to elaborate      |
 | `validation`          | `lexical_markers`            | Student explicitly validates the actor's perspective or feeling  |
 | `positive_tone`       | `response_tone` (positive)   | Student's overall transcript sentiment is positive               |
@@ -251,7 +243,7 @@ This table states which fields travel to each AI container at runtime. Fields no
 | `clip_id`                  |              ✓              |              ✓               | Via `ClipMetadata` in `ConversationTurn`               |
 | `scenario_id`              |              ✓              |              ✓               |                                                        |
 | `transcript` (actor)       |              ✓              |              ✓               | Actor's clip dialogue                                  |
-| `clip_duration_seconds`    |              ✓              |              —               | Required for signal normalisation; not relevant to LLM |
+| `clip_duration_seconds`    |              ✓              |              —               | Fallback for the response length; not relevant to LLM |
 | `notable_features`         |              ✓              |              ✓               | Actor behaviour; context for scorer and LLM            |
 | `scoring_mode`             |              ✓              |              —               | Evaluation only                                        |
 | `de_escalation_rubric`     |              ✓              |              —               | Evaluation only                                        |
@@ -262,7 +254,7 @@ This table states which fields travel to each AI container at runtime. Fields no
 | `ideal_response`           |              —              |              ✓               | Feedback only                                          |
 | `response_warnings`        |              —              |              ✓               | Feedback only                                          |
 | `branch_conditions`        |              ✓              |              ✓               | Included in `ClipMetadata`; used by App for branching  |
-| `video_url`                |              ✓              |              —               | Constructed by App; ignored by Evaluation              |
+| `audio_url`                |              ✓              |              —               | Constructed by App; ignored by Evaluation              |
 | `coaching_context`         |              —              |              ✓               | Scenario-level                                         |
 | `learning_objectives`      |              —              |              ✓               | Scenario-level                                         |
 | `target_audience`          |              —              |              ✓               | Scenario-level                                         |
@@ -292,7 +284,7 @@ This table states which fields travel to each AI container at runtime. Fields no
 
     "clips": {
         "clip_01_intro": {
-            "file": "clip_01_intro.mp4",
+            "file": "audio/clip_01_intro.mp3",
             "transcript": "Dit is niet eerlijk! Ik heb zo hard gewerkt en dan krijg ik toch een onvoldoende. U snapt gewoon niet hoe moeilijk dit voor mij is.",
             "clip_duration_seconds": 9.5,
             "notable_features": ["raised_voice", "aggressive_posture", "direct_eye_contact"],
@@ -326,7 +318,7 @@ This table states which fields travel to each AI container at runtime. Fields no
         },
 
         "clip_02_calm": {
-            "file": "clip_02_calm.mp4",
+            "file": "audio/clip_02_calm.mp3",
             "transcript": "Oké... misschien heb ik me laten meeslepen. Kunt u me uitleggen wat er precies mis was?",
             "clip_duration_seconds": 7.5,
             "notable_features": ["calm_voice", "open_posture"],
@@ -356,7 +348,7 @@ This table states which fields travel to each AI container at runtime. Fields no
         },
 
         "clip_02_escalated": {
-            "file": "clip_02_escalated.mp4",
+            "file": "audio/clip_02_escalated.mp3",
             "transcript": "Ziet u wel! U luistert toch niet. Dit is altijd hetzelfde met u!",
             "clip_duration_seconds": 6.0,
             "notable_features": ["raised_voice", "pointing_gesture", "aggressive_posture"],
@@ -386,7 +378,7 @@ This table states which fields travel to each AI container at runtime. Fields no
         },
 
         "clip_03_end_good": {
-            "file": "clip_03_end_good.mp4",
+            "file": "audio/clip_03_end_good.mp3",
             "transcript": "Dank u wel. Ik begrijp het nu beter. Ik zal er de volgende keer beter op letten.",
             "clip_duration_seconds": 6.0,
             "notable_features": ["calm_voice", "open_posture", "backing_away"],
@@ -408,7 +400,7 @@ This table states which fields travel to each AI container at runtime. Fields no
         },
 
         "clip_03_end_bad": {
-            "file": "clip_03_end_bad.mp4",
+            "file": "audio/clip_03_end_bad.mp3",
             "transcript": "Laat maar. Ik ga dit melden bij de schoolleiding.",
             "clip_duration_seconds": 5.0,
             "notable_features": ["raised_voice", "aggressive_posture"],

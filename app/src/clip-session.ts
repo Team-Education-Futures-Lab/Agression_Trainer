@@ -104,7 +104,9 @@ export class ClipSession {
     private readonly onTranscriptUpdate: TranscriptUpdateCallback | undefined;
     private readonly onSpeechEvent:      SpeechEventCallback | undefined;
     private readonly frameStride:        number;
+    private readonly language:           string;
     private framesReceived               = 0;
+    private audioSeconds                 = 0;
 
     constructor(
         sessionId:           string,
@@ -128,6 +130,7 @@ export class ClipSession {
         this.onTranscriptUpdate = onTranscriptUpdate;
         this.onSpeechEvent      = onSpeechEvent;
         this.frameStride        = Math.max(1, Math.floor(frameStride));
+        this.language           = language;
 
         this.promise = new Promise(res => { this.resolve = res; });
 
@@ -236,6 +239,8 @@ export class ClipSession {
     }
 
     onAudio(sessionId: string, chunk: AudioChunk): void {
+        if (this.flushed) return; // the response is over; its transcript is being finalised
+
         const sanitised = chunk.session_id === sessionId
             ? chunk
             : { ...chunk, session_id: sessionId };
@@ -249,11 +254,18 @@ export class ClipSession {
             }
         }
         this.mfccs.push(chunk.mfccs);
+        // base64 → bytes → 16-bit samples → seconds
+        this.audioSeconds += Buffer.byteLength(chunk.pcm, "base64") / 2 / chunk.sample_rate;
     }
 
-    // ── Clip end ──────────────────────────────────────────────────────────────
+    // ── Response end ──────────────────────────────────────────────────────────
 
+    /**
+     * Ends the response and asks for the final transcript. Called when the
+     * trainee stops recording and again on clip_ended; only the first call counts.
+     */
     flush(): void {
+        if (this.flushed) return;
         this.flushed = true;
 
         if (this.finalReceived) {
@@ -282,6 +294,8 @@ export class ClipSession {
             frames:        this.frames,
             mfccs:         this.mfccs.flat(1),
             transcript:    this.transcript,
+            response_duration_seconds: this.audioSeconds,
+            language:      this.language,
             words:         this.words,
             clip_metadata: this.clip,
         });

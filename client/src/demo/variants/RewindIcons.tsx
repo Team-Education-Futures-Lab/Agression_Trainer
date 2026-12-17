@@ -2,7 +2,7 @@
 // RewindIcons — design variants for the video window's replay button (user
 // request: icon only, designed from scratch for the Akira-style console look).
 // Each fills the button's inside (135 × 81 px; the button keeps its 1 px
-// outline). Compare them in the dev preview: demo.html?preview=variants-rewind
+// outline). Compare them in the dev preview: demo?preview=variants-rewind
 //
 //   R1 RewPixel   the current glyph: ◄◄ in square red pixels with a glow
 //   R2 RewReels   two tape reels turning backwards, red hubs, tape between

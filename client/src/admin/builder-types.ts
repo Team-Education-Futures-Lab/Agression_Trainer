@@ -4,6 +4,7 @@
 // =============================================================================
 
 import type React from "react";
+import type { AggressionLevel } from "@ar-training/shared";
 
 // ─── Data shapes ─────────────────────────────────────────────────────────────
 
@@ -18,11 +19,14 @@ export interface BranchCondition {
     next_clip: string;
 }
 
+/** Editable form of a ScenarioClip; numbers are kept as text while typing. */
 export interface ClipForm {
     id:                       string;
     clip_id:                  string;
-    file:                     File | null;
+    audio_file:               string | null;
+    aggression_level:         AggressionLevel;
     transcript:               string;
+    translation:              string;
     clip_duration_seconds:    string;
     notable_features:         string[];
     scoring_mode:             "rubric" | "threshold";
@@ -38,12 +42,14 @@ export interface ClipForm {
     collapsed:                boolean;
 }
 
-// ─── Vocabularies (verbatim from docs/scenario_schema.md) ────────────────────
+/** Must match LANGUAGES in app/src/scenario-validation.ts. */
+export const LANGUAGES = [{ code: "nl", name: "Dutch" }, { code: "en", name: "English" }];
 
+// ─── Vocabularies (see docs/scenario_schema.md) ──────────────────────────────
+
+/** Only what can be heard: the trainee no longer sees the actor. */
 export const NOTABLE_FEATURES_VOCAB: string[] = [
-    "raised_voice", "calm_voice", "aggressive_posture", "open_posture",
-    "crossed_arms", "direct_eye_contact", "crying", "pointing_gesture",
-    "backing_away", "silence",
+    "raised_voice", "calm_voice", "crying", "silence",
 ];
 
 export const POSITIVE_SIGNALS_VOCAB: string[] = [
@@ -71,24 +77,24 @@ export interface FieldDoc {
 
 export const FIELD_DOCS: Record<string, FieldDoc> = {
     scenario_id: {
-        what:    "Unique identifier for this scenario. Must match the directory name you will create inside scenarios/. Used throughout the system to reference this scenario.",
+        what:    "Unique identifier for this scenario. Filled in from the title; cannot be changed after the first save.",
         accepts: "Lowercase letters, digits, and underscores only. E.g. scenario_02, angry_customer.",
     },
     title: {
-        what:    "Human-readable name shown in the scenario selection UI before the session starts.",
+        what:    "Human-readable name of this scenario.",
         accepts: "Any string. E.g. 'Boze student'.",
     },
     description: {
-        what:    "Brief description shown to the student on the scenario selection screen before the session begins.",
+        what:    "Brief description of the scenario, for your own reference in this panel.",
         accepts: "Any string. One or two sentences is ideal.",
     },
     language: {
-        what:    "The primary spoken language of this scenario. Passed to the Transcription container so Whisper selects the correct language model.",
-        accepts: "ISO 639-1 code. E.g. nl, en, de. Default: nl.",
+        what:    "The language the actor and the trainee speak. Used to transcribe uploaded voice clips and the trainee's responses, to recognise de-escalating phrases, and for the debrief.",
+        accepts: "Dutch or English.",
     },
     entry_clip: {
-        what:    "The clip_id of the first clip to play when the session starts. Must exactly match one of the clip IDs you define below.",
-        accepts: "Any clip_id defined in the clips section of this scenario.",
+        what:    "The clip the session starts with.",
+        accepts: "One of the clips below.",
     },
     coaching_context: {
         what:    "One or two sentences describing the professional role and situation the student is practising. Passed verbatim to the Feedback LLM so it can frame its coaching advice appropriately. Not shown to the student.",
@@ -103,24 +109,32 @@ export const FIELD_DOCS: Record<string, FieldDoc> = {
         accepts: "Optional free text. E.g. 'MBO niveau 3-4, zorg en welzijn'.",
     },
     clip_id: {
-        what:    "Unique identifier for this clip within the scenario. Used in branch conditions to reference this clip as a next_clip destination. Referenced by entry_clip at the scenario level.",
-        accepts: "Any string with no spaces or path separators (/ \\ ..). E.g. clip_01_intro, clip_02_calm.",
+        what:    "Unique identifier for this clip within the scenario. Branch conditions refer to it; renaming a clip updates those references.",
+        accepts: "Lowercase letters, digits and underscores. E.g. clip_01_intro, clip_02_calm.",
     },
-    file: {
-        what:    "The video file for this clip. The filename is written into metadata.json exactly as provided by the browser and the file is included in the generated zip.",
-        accepts: "video/mp4 or video/webm. The filename must not contain / \\ or ..",
+    audio: {
+        what:    "The actor's voice clip. It is uploaded right away and transcribed automatically; the transcript and duration below are filled in for you and stay editable.",
+        accepts: "An mp3, m4a, wav or ogg file. Maximum 50 MB.",
+    },
+    aggression_level: {
+        what:    "How aggressive the actor sounds in this clip. It selects the face animation that loops while the audio plays, and how strongly the screen glitches.",
+        accepts: "1 (calm) to 4 (most aggressive).",
     },
     transcript: {
-        what:    "Verbatim transcript of what the actor says or does in this clip — the stimulus the student is responding to. Used by the Evaluation container as context for the scorer, and by the Feedback LLM when describing what the student faced.",
+        what:    "Verbatim transcript of what the actor says in this clip — the stimulus the student is responding to. Shown on screen while the audio plays. Used by the Evaluation container as context for the scorer, and by the Feedback LLM when describing what the student faced.",
         accepts: "Any string. Write it exactly as spoken including punctuation.",
     },
+    translation: {
+        what:    "Translation of the transcript, shown under it while the audio plays. Not used for scoring or feedback.",
+        accepts: "Any string. Leave empty to show only the transcript.",
+    },
     clip_duration_seconds: {
-        what:    "The actual playback duration of the video file in seconds. The Evaluation container uses this to normalise rate-based signals (silence_ratio, speech_pace, head_nod_frequency). It does not read the video file — this must be set manually.",
-        accepts: "Positive float. Must match the real video duration. E.g. 12.0.",
+        what:    "The duration of the audio in seconds, filled in on upload. The Evaluation container uses this to normalise rate-based signals (silence_ratio, speech_pace, head_nod_frequency).",
+        accepts: "Positive float. E.g. 12.0.",
     },
     notable_features: {
-        what:    "Observable behaviours of the ACTOR in this clip — the stimulus the student is responding to. Used as context by the scorer and the Feedback LLM. Do not describe the expected student response here; that belongs in the rubric.",
-        accepts: "One or more tags from the vocabulary, or custom values. E.g. raised_voice, aggressive_posture, direct_eye_contact.",
+        what:    "Audible behaviours of the ACTOR in this clip — the stimulus the student is responding to. Used as context by the scorer and the Feedback LLM. Do not describe the expected student response here; that belongs in the rubric.",
+        accepts: "One or more tags from the vocabulary, or custom values. E.g. raised_voice, crying.",
     },
     scoring_mode: {
         what:    "Controls how the Evaluation container scores the student's response. 'rubric' gives a graded score that rewards positive signals and penalises negative ones. 'threshold' only penalises clear escalation — absence of positive signals is not penalised. Use threshold for high-difficulty clips where any calm response is a reasonable outcome.",
@@ -192,6 +206,14 @@ export const st: Record<string, React.CSSProperties> = {
     clipBody:            { padding: "16px", display: "flex", flexDirection: "column", gap: "10px" },
     collapseBtn:         { background: "none", border: "none", color: "#666", cursor: "pointer", fontSize: "10px", padding: "0 4px" },
     iconBtn:             { background: "none", border: "1px solid #444", borderRadius: "3px", color: "#888", cursor: "pointer", fontSize: "11px", padding: "2px 6px" },
+    advanced:            { fontSize: "12px", color: "#7ab0f0", cursor: "pointer" },
+    levelOption:         { width: "130px", padding: "6px", fontSize: "12px", color: "#e0e0e0", background: "#262626", border: "1px solid #444", borderRadius: "4px", cursor: "pointer" },
+    levelSelected:       { border: "1px solid #7ab0f0", background: "#1a2a4a" },
+    levelImage:          { display: "block", width: "100%", height: "90px", objectFit: "contain", marginTop: "6px", background: "#000" },
+    list:                { display: "flex", flexDirection: "column", gap: "8px" },
+    listRow:             { display: "flex", alignItems: "center", gap: "8px", padding: "10px 12px", background: "#202020", border: "1px solid #333", borderRadius: "6px" },
+    badge:               { padding: "2px 8px", borderRadius: "3px", fontSize: "11px", background: "#1a3a1a", color: "#6fcf6f", border: "1px solid #2e5c2e" },
+    badgeWarn:           { background: "#2a1a00", color: "#e6a817", border: "1px solid #7a5400" },
     gate:                { display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh" },
     gateBox:             { background: "#222", border: "1px solid #333", borderRadius: "8px", padding: "32px", textAlign: "center" },
     tooltipAnchor:       { display: "inline-flex", alignItems: "center", gap: "4px", cursor: "default" },

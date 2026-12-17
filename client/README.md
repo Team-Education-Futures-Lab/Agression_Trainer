@@ -10,8 +10,8 @@ The client builds four separate entry points. Each is a self-contained React app
 
 | URL         | File            | Purpose                                                                                                                                                        |
 |-------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `/`         | `index.html`    | Homepage with tabs: **Debug** (debug harness — raw session controls for integration testing), **Admin** (scenario builder) and **Dev tools** (only when devtools are enabled). The **Demo openen** button on the right opens `/demo.html` in a new window. Tab is kept in the URL hash (`#debug`, `#admin`, `#devtools`). |
-| `/demo`     | `demo.html`     | Student-facing session player. Two-phase flow per clip: watch the clip, then respond during a countdown. The entry point used in actual classroom sessions.    |
+| `/`         | `index.html`    | Homepage with tabs: **Debug** (debug harness — raw session controls for integration testing), **Admin** (scenario management) and **Dev tools** (only when devtools are enabled). The **Demo openen** button on the right opens `/demo` in a new window. Tab is kept in the URL hash (`#debug`, `#admin`, `#devtools`). |
+| `/demo`     | `demo.html`     | Student-facing session player. Per clip: listen to the voice clip while the matching face animation loops, then record and submit a response. `/demo.html` redirects here. On the dev server, `/demo?preview` opens every page with sample data. The entry point used in actual classroom sessions.    |
 | `/admin`    | `admin.html`    | Scenario Builder — upload and manage scenarios. Requires an admin login (JWT obtained via `POST /auth/login`).                                                 |
 | `/devtools` | `devtools.html` | Development-only database management UI. **Only compiled when `VITE_DEV_TOOLS=true` at build time.** Never deploy a build with this flag set.                  |
 
@@ -50,7 +50,7 @@ for await (const chunk of capture.audio()) { ... }
 
 ### Session handler (`sessionHandler.ts`)
 
-Manages the session lifecycle. When a session connects, subscribes to the capture streams, stamps each item with the current `session_id`, and forwards to transport. Unsubscribes on disconnect.
+Manages the session lifecycle. When a session connects, subscribes to the capture streams, stamps each item with the current `session_id`, and forwards to transport. The student demo uses `manualResponse`: camera and microphone data is only sent between `startResponse()` and `stopResponse()` (START / STOP RECORDING). The debug page sends it from the start of each clip.
 
 ### Transport (`transport.ts`)
 
@@ -102,7 +102,7 @@ Copy `.env.local.example` to `.env.local` and adjust for your setup.
 
 `VITE_BASE_PATH` controls the URL prefix for all asset references in the built output (used when serving the client behind a Traefik strip-prefix). Also a build arg; defaults to `/`. See `vite.config.ts` for details.
 
-`VITE_END_ON_SILENCE` — build arg, default `true`. The demo ends the response phase automatically once the student has spoken and then stayed silent for `TURN_SILENCE_MS` (Transcription container, default 3 s). Set to `false` to rely only on the countdown and the "Klaar" button.
+`VITE_END_ON_SILENCE` — build arg, default `true`. Currently has no effect: it belonged to the old demo, and the new one ends a response only with Submit.
 
 `VITE_DEV_TOOLS` — when set to `true` at build time, the `/devtools` page is included in the build output. **Never set this in production builds.** The build log will emit a warning if this flag is active. See *Developer tools page* below.
 

@@ -1,3 +1,7 @@
+# ─── Starting ─────────────────────────────────────────────────────────────────
+# Name the services; without names, client and app are skipped:
+#   docker compose up --build client app transcription evaluation feedback ollama
+#
 # ─── Developer tools ──────────────────────────────────────────────────────────
 # To enable unauthenticated database management endpoints for development, run:
 #   docker compose --profile devtools up
@@ -7,14 +11,12 @@
 services:
 
   # ── Client ──────────────────────────────────────────────────────────────────
-  # Active on: docker compose up  (default profile)
+  # Active when named: docker compose up client …
   # Not active on: docker compose --profile devtools up
   client:
     build:
       context: .
       dockerfile: client/Dockerfile
-    volumes:
-      - ./scenarios:/usr/share/nginx/html/scenarios:ro
     ports:
       - "3000:80"
     profiles:
@@ -52,10 +54,11 @@ services:
       # container. Must match the target of the data bind mount below.
       DATA_DIR:          /app/data
     volumes:
+      # Imported once into an empty scenarios.db; not read after that.
       - ./scenarios:/app/scenarios:ro
-      # Persist the auth database (auth.db) across container recreations.
+      # Persist accounts (auth.db), scenarios (scenarios.db) and voice clips (audio/).
       # The ./data directory is created automatically by Docker Compose if absent.
-      # Do NOT mount this read-only — the App container writes to auth.db.
+      # Do NOT mount this read-only — the App container writes to it.
       - ./data:/app/data
     ports:
       - "3001:3000"

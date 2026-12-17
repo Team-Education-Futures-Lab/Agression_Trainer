@@ -19,7 +19,7 @@ Authentication is built on three components inside the App container:
 | Role      | Can do                                                                                                                                                                                       |
 |-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `student` | Create sessions, play scenarios, receive feedback. Cannot access admin endpoints, scenario upload, or debug data.                                                                            |
-| `admin`   | Everything a student can do, plus: create admin sessions (unrestricted clip activation, `debug_eval` messages), upload scenarios via `POST /scenarios`, access `GET /evaluate/debug/config`. |
+| `admin`   | Everything a student can do, plus: create admin sessions (unrestricted clip activation, `debug_eval` messages), manage scenarios and voice clips (`/scenarios`, `/audio`), access `GET /evaluate/debug/config`. |
 
 ---
 
@@ -142,7 +142,7 @@ Previously gated on `ADMIN_API_KEY` for admin sessions. Now uses JWT-based auth 
 
 When a valid JWT is present, `user_id` is taken from the token's `sub` claim rather than the request body.
 
-### `POST /scenarios`
+### `/scenarios` and `POST /audio`
 
 Accepts either a valid admin JWT (primary) or `ADMIN_API_KEY` (backwards-compatible fallback for existing tooling). Returns `401` if neither is present or valid.
 
@@ -170,12 +170,12 @@ The following variables are added to the App container. See `app/.env.example` f
 |----------------------------|----------|---------|-----------------------------------------------------------------|
 | `JWT_SECRET`               | Yes      | —       | Signing secret. Generate with `openssl rand -hex 32`.           |
 | `JWT_EXPIRY`               | No       | `8h`    | Token expiry. Supports `s`, `m`, `h`, `d` suffixes.             |
-| `DATA_DIR`                 | Yes      | —       | Directory for `auth.db`. Must be a persisted bind mount.        |
+| `DATA_DIR`                 | Yes      | —       | Directory for `auth.db`, `scenarios.db` and `audio/`. Must be a persisted bind mount.        |
 | `ALLOW_REGISTRATION`       | No       | `false` | Enables `POST /auth/register` for unauthenticated requests.     |
 | `BOOTSTRAP_ADMIN_USERNAME` | No       | —       | Creates the first admin on startup if the users table is empty. |
 | `BOOTSTRAP_ADMIN_PASSWORD` | No       | —       | Password for the bootstrap admin (min 8 characters).            |
 
-`ADMIN_API_KEY` is retained as a legacy fallback on `POST /scenarios` only. It is no longer accepted on `POST /session/create` and can be left unset in new deployments.
+`ADMIN_API_KEY` is retained as a legacy fallback on the scenario management routes only. It is no longer accepted on `POST /session/create` and can be left unset in new deployments.
 
 ---
 
@@ -210,7 +210,7 @@ curl -X POST http://localhost:3001/auth/login \
 
 The SQLite database lives at `$DATA_DIR/auth.db` inside the App container, backed by the bind mount `./data:/app/data` in `docker-compose.yml`. Docker Compose creates the `./data` directory automatically if it does not exist.
 
-Deleting or moving `./data/auth.db` is equivalent to resetting all user accounts. The scenarios directory is unaffected.
+Deleting or moving `./data/auth.db` is equivalent to resetting all user accounts. Scenarios are in `scenarios.db` and are unaffected.
 
 The HuggingFace model cache (`./models/hf_cache`) and Ollama models (`./models`) are separate bind mounts and are not affected by auth database changes.
 
@@ -224,7 +224,7 @@ The Scenario Builder's gate screen shows a login form (username + password) inst
 
 If the logged-in account's role is not `admin`, the form displays an access-denied message rather than the builder.
 
-On scenario upload, `POST /scenarios` receives `Authorization: Bearer <jwt>`.
+Every scenario request sends `Authorization: Bearer <jwt>`.
 
 ### Debug Harness (`/`)
 

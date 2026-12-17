@@ -51,7 +51,7 @@ flowchart LR
 
 Each session follows this sequence:
 
-1. **Capture** — The browser extracts face/hand landmarks (MediaPipe.js) and audio features (Meyda.js) from the webcam/microphone. Raw PCM, pre-computed MFCCs, and landmark frames are sent to the App container over WebSocket.
+1. **Capture** — The browser extracts face/hand landmarks (MediaPipe.js) and audio features (Meyda.js) from the webcam/microphone. Raw PCM, pre-computed MFCCs, and landmark frames are sent to the App container over WebSocket, only while the trainee records a response.
 
 2. **Accumulate** — The Coordinator creates a `ClipSession` for each clip. Incoming frames are buffered inside it; audio chunks are forwarded immediately to the Transcription container over the `ClipSession`'s WebSocket connection. The Transcription container streams partial and final transcript segments back through the same connection, each carrying the recognised text and session-level word timings. The `ClipSession` accumulates both the transcript text and the word timings across all received messages.
 
@@ -145,9 +145,9 @@ Stages A, B, and C run independently and can be parallelised; the Scorer stage d
 
 **Process:**
 
-- **Silence ratio** — total clip duration (from `clip_metadata.clip_duration_seconds`) minus cumulative speech duration derived from word timing boundaries, divided by clip duration. When `words` is empty (stub pool or no speech detected), falls back to `0.0` if the transcript is non-empty or `1.0` if it is empty.
-- **Speech pace** — syllable count estimated from word tokens divided by cumulative speech duration from word timings, expressed as syllables per second of actual speech. When `words` is empty, falls back to syllable count divided by `clip_duration_seconds`.
-- **Lexical de-escalation markers** — pattern matching against a fixed vocabulary of Dutch empathy acknowledgements (e.g. "ik begrijp", "dat klinkt moeilijk", "ik hoor je"), validation phrases, and open-question structures. Output is a list of matched marker strings.
+- **Silence ratio** — length of the recorded response (`response_duration_seconds`) minus cumulative speech duration derived from word timing boundaries, divided by the response length. When `words` is empty (stub pool or no speech detected), falls back to `0.0` if the transcript is non-empty or `1.0` if it is empty.
+- **Speech pace** — syllable count estimated from word tokens divided by cumulative speech duration from word timings, expressed as syllables per second of actual speech. When `words` is empty, falls back to syllable count divided by `response_duration_seconds`.
+- **Lexical de-escalation markers** — pattern matching against phrase lists in the scenario's language (`evaluation_config.toml`): empathy acknowledgements (e.g. "ik begrijp", "dat klinkt moeilijk", "ik hoor je"), validation phrases, and open-question structures. Output is a list of matched marker strings.
 - **Response tone** — a three-class (positive/neutral/negative) classification of the student's full transcript using a lightweight pre-trained Dutch or multilingual sentiment classifier. Captures defensive, dismissive, or hostile phrasing that does not match specific marker patterns.
 
 **Outputs:** `silence_ratio` (float), `speech_pace` (float), `lexical_markers` (list of strings), `response_tone` (positive/neutral/negative)
@@ -241,7 +241,7 @@ classDiagram
     class ClipMetadata {
         clip_id: str
         scenario_id: str
-        video_url: str
+        audio_url: str | None
         transcript: str
         clip_duration_seconds: float
         notable_features: str[]
@@ -335,9 +335,9 @@ flowchart TD
 
 | Scenario                   | How                                                                                       |
 |----------------------------|-------------------------------------------------------------------------------------------|
-| Single server              | `docker compose up` — no config changes needed                                            |
-| Scale transcription        | `docker compose up --scale transcription=N` — App pins sessions via hash                  |
-| Scale evaluation           | `docker compose up --scale evaluation=N` — App pins sessions via hash                     |
+| Single server              | `docker compose up client app transcription evaluation feedback ollama` — no config changes needed |
+| Scale transcription        | `docker compose up --scale transcription=N client app transcription evaluation feedback ollama` — App pins sessions via hash |
+| Scale evaluation           | `docker compose up --scale evaluation=N client app transcription evaluation feedback ollama` — App pins sessions via hash |
 | Offload feedback/Ollama    | Set `FEEDBACK_URL` in `.env` to point at a second server                                  |
 | Multi-host AI services     | Set `EVALUATION_URL` and/or `TRANSCRIPTION_URL` to comma-separated lists of host URLs     |
 

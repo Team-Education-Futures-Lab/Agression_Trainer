@@ -1,7 +1,7 @@
 # =============================================================================
 # AR Training — Evaluation Container — Tuning Configuration
 #
-# This file controls the pedagogical thresholds and Dutch lexical patterns used
+# This file controls the pedagogical thresholds and lexical patterns used
 # by the production BehaviourAnalyser. It is intended for non-technical tuning
 # by pedagogy coordinators and scenario designers. No Python knowledge is needed.
 #
@@ -115,9 +115,9 @@ open_posture_threshold = 0.65
 
 # silence_ratio thresholds
 # ─────────────────────────
-# silence_ratio is the fraction of the clip's declared duration during which
-# the student was not speaking. Computed from Whisper word timings.
-# Values range from 0.0 (spoke the whole clip) to 1.0 (complete silence).
+# silence_ratio is the fraction of the student's recorded response (START to
+# STOP RECORDING) in which they were not speaking. Computed from Whisper word
+# timings. Values range from 0.0 (spoke all the time) to 1.0 (complete silence).
 
 # A silence_ratio AT OR ABOVE this value triggers the "long_silence" escalation
 # signal — the student failed to respond meaningfully.
@@ -142,10 +142,11 @@ appropriate_silence_max = 0.55
 
 # ─── Lexical Markers ──────────────────────────────────────────────────────────
 #
-# Plain Dutch phrases used to detect de-escalation language in the student's
+# Plain phrases, per scenario language, used to detect de-escalation language in the student's
 # transcript. Each phrase is matched case-insensitively using whole-word
 # (word-boundary) matching. You do not need to write regular expressions —
-# type each phrase as plain Dutch text.
+# type each phrase as plain text. A new language also has to be added to
+# LANGUAGES in app/src/scenario-validation.ts and client/src/admin/builder-types.ts.
 #
 # Three categories are supported. Their names must match the rubric signal
 # vocabulary in docs/scenario_schema.md:
@@ -163,7 +164,7 @@ appropriate_silence_max = 0.55
 # matched as substrings with word boundaries — partial words do not match.
 # Multi-word phrases (e.g. "ik kan me voorstellen") work correctly.
 #
-[lexical_markers]
+[lexical_markers.nl]
 
 # Empathy phrases — the student acknowledges or mirrors the actor's experience.
 empathy_phrases = [
@@ -200,4 +201,43 @@ validation_phrases = [
     "u heeft gelijk",
     "je hebt gelijk",
     "u hebt gelijk",
+]
+
+[lexical_markers.en]
+
+empathy_phrases = [
+    "i understand",
+    "i can understand",
+    "that sounds",
+    "i hear you",
+    "i hear that",
+    "i get that",
+    "i can see",
+    "that must be",
+    "that must have been",
+    "i can imagine",
+]
+
+open_question_phrases = [
+    "can you tell me",
+    "could you tell me",
+    "what do you mean",
+    "what do you think",
+    "what would you",
+    "how do you feel",
+    "how does that",
+    "how can i",
+    "what happened",
+    "what is going on",
+    "what's going on",
+]
+
+validation_phrases = [
+    "that is understandable",
+    "that's understandable",
+    "that makes sense",
+    "that is fair",
+    "that's fair",
+    "you are right",
+    "you're right",
 ]

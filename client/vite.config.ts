@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import type { Connect, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve } from "path";
 
@@ -29,8 +30,19 @@ const base = process.env["VITE_BASE_PATH"] ?? "/";
 console.log(`[build] HTTP base: ${process.env["VITE_APP_HTTP_URL"] ?? "http://localhost:3001 (default)"}`);
 console.log(`[build] WS base:   ${process.env["VITE_APP_WS_URL"]   ?? "ws://localhost:3001 (default)"}`);
 
+// Serve /demo and /admin under the same clean URLs as nginx.conf does in Docker.
+const rewriteCleanUrls: Connect.NextHandleFunction = (req, _res, next) => {
+  req.url = req.url?.replace(/^\/(demo|admin)\/?(?=\?|$)/, "/$1.html");
+  next();
+};
+const cleanUrls: Plugin = {
+  name: "clean-urls",
+  configureServer:        (server) => { server.middlewares.use(rewriteCleanUrls); },
+  configurePreviewServer: (server) => { server.middlewares.use(rewriteCleanUrls); },
+};
+
 export default defineConfig(({ command }) => ({
-  plugins: [react()],
+  plugins: [react(), cleanUrls],
   base,
 
   // __DEV_TOOLS__ decides whether the homepage shows the "Dev tools" tab.

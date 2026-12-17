@@ -6,11 +6,12 @@
 //                  the HUD panels (terrain, sphere, volume levels, stats).
 //
 // Behaviour
-//   • The face GIF and voice clip are chosen by the clip's aggression level
-//     (faceVideos.ts). The GIF loops while the voice clip plays, then freezes
-//     on its current frame. No file → empty grid + "NO SIGNAL".
-//   • The voice clip's text (Dutch + English, per aggression level) is typed
-//     out in the VIDEO TRANSCRIPT panel.
+//   • The voice clip and its transcript come from the backend (admin panel); its
+//     aggression level picks the face GIF (faceVideos.ts). The GIF loops while
+//     the voice clip plays, then freezes on its current frame. GIF unreadable →
+//     empty grid + "NO SIGNAL".
+//   • The transcript, followed by its translation if there is one, is typed out
+//     in the VIDEO TRANSCRIPT panel.
 //   • RECORD ANSWER is disabled until the voice clip has finished.
 //   • Rewind (bottom-right of the video window) plays the ≤ 1 s loading
 //     sequence, then restarts voice + face from the beginning (no page reload,
@@ -27,8 +28,8 @@ import { C } from "../theme.ts";
 import { abs, COUNTER_GAP, insetX, LINE_GLOW, text } from "../layout.ts";
 import { useTypewriter } from "../hooks.ts";
 import { ActionButton, Anchor, AppHeader, Box, Cursor, Grid, Label, Marker, Screen, SessionFooter } from "../ui.tsx";
-import { getFaceMedia } from "../faceVideos.ts";
-import type { FaceMediaInfo } from "../faceVideos.ts";
+import { clipAudioUrl } from "../../config.ts";
+import { aggressionIntensity, FACE_ANIMATIONS } from "../faceVideos.ts";
 import { getGifDurationMs } from "../gifDuration.ts";
 import { GifPlayer } from "../GifPlayer.tsx";
 import { LiveWaveform } from "../LiveWaveform.tsx";
@@ -47,9 +48,9 @@ interface VideoScreenProps {
 }
 
 export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
-    const face = getFaceMedia(clip);
-    // Without a playable face there is nothing to wait for.
-    const [ended, setEnded] = useState(face.visual === null);
+    // Screen glitches and the sound wave scale with the aggression level (approved): 0 … 1.
+    const intensity = aggressionIntensity(clip.aggression_level);
+    const [ended, setEnded] = useState(false);
     const [rewinding, setRewinding] = useState(false);
     const [playKey, setPlayKey] = useState(0);
     // Web Audio analyser of the playing voice clip; drives the live VOLUME LEVELS wave.
@@ -61,19 +62,16 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
         return () => setTypingSilent(false);
     }, []);
 
-    // Screen glitches scale with the face's anger (approved): Neutral 0 … Livid 1.
     useEffect(() => {
-        setGlitchLevel((face.level - 1) / 4);
+        setGlitchLevel(intensity);
         return () => setGlitchLevel(0);
-    }, [face.level]);
+    }, [intensity]);
 
     if (rewinding) {
         return <RewindLoadingScreen onDone={() => { setRewinding(false); setPlayKey(k => k + 1); }} />;
     }
 
     const large = videoNumber === 1;
-    // Sound-wave drama (approved): 0 for Neutral … 1 for Livid.
-    const waveIntensity = (face.level - 1) / 4;
     const L = large ? LARGE : STANDARD;
 
     return (
@@ -90,7 +88,11 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
                 ≈ 92 % of the height), so a gap stays around it and the grid shows through; on wide
                 screens it becomes wider rather than square */}
             <Box {...L.window} border={4} color={C.cream60} style={{ overflow: "hidden", ...WINDOW_LINE }}>
-                <FaceMedia key={playKey} face={face} onEnded={() => setEnded(true)} onAnalyser={setAnalyser} />
+                <FaceMedia
+                    key={playKey}
+                    gif={FACE_ANIMATIONS[clip.aggression_level].gif} audio={clipAudioUrl(clip.audio_url)}
+                    onEnded={() => setEnded(true)} onAnalyser={setAnalyser}
+                />
                 {/* Fine scanlines over the picture: "old monitor" look (user's choice) */}
                 <div aria-hidden style={FACE_SCANLINES} />
                 {/* Signal-in static: the picture "tunes in" when the face starts (approved) */}
@@ -118,11 +120,11 @@ export function VideoScreen({ clip, videoNumber, onRecord }: VideoScreenProps) {
                 <Label x={L.transcriptTitleX + 19} y={735} size={24}>VIDEO TRANSCRIPT:</Label>
             </Anchor>
             <Box {...L.transcriptBox} border={2} color={C.cream60} />
-            <Transcript key={playKey} text={face.transcript} x={L.transcriptTextX} y={L.transcriptTextY} w={L.transcriptTextW} size={L.transcriptSize} />
+            <Transcript key={playKey} text={[clip.transcript, clip.translation].filter(Boolean).join(LINE_BREAK)} x={L.transcriptTextX} y={L.transcriptTextY} w={L.transcriptTextW} size={L.transcriptSize} />
 
             {large
-                ? <RequirementsPanel analyser={analyser} intensity={waveIntensity} />
-                : <HudPanels analyser={analyser} intensity={waveIntensity} />}
+                ? <RequirementsPanel analyser={analyser} intensity={intensity} />
+                : <HudPanels analyser={analyser} intensity={intensity} />}
 
             {/* Own Figma size, at the shared button height. Video 1: centred across the
                 Requirements / VOLUME LEVELS column (user request); Videos 2–4: the shared
@@ -230,18 +232,17 @@ const STANDARD = {
 
 /**
  * The face in the video window.
- *   GIF  → the level's voice clip (MP3) plays; the GIF loops while it plays and
- *          freezes on its current frame when the clip ends → RECORD unlocks.
- *          No voice clip → the GIF plays one loop (length read from the file).
- *   MP4  → (per-clip override) plays with its own sound.
+ * The GIF loops while the voice clip plays and freezes on its current frame when
+ * the clip ends → RECORD unlocks. No voice clip → the GIF plays one loop (length
+ * read from the file).
  */
-function FaceMedia({ face, onEnded, onAnalyser }: {
-    face: FaceMediaInfo;
+function FaceMedia({ gif, audio, onEnded, onAnalyser }: {
+    gif: string;
+    audio: string | null;
     onEnded: () => void;
     /** Receives the analyser of the voice clip once it starts playing (null when gone). */
     onAnalyser: (a: AnalyserNode | null) => void;
 }) {
-    const videoEl = useRef<HTMLVideoElement | null>(null);
     const audioEl = useRef<HTMLAudioElement | null>(null);
     const audioGraph = useRef<{ ctx: AudioContext; analyser: AnalyserNode } | null>(null);
     const analyserCb = useRef(onAnalyser);
@@ -255,11 +256,9 @@ function FaceMedia({ face, onEnded, onAnalyser }: {
 
     // Typing clicks stay silent while the face is talking (approved).
     useEffect(() => {
-        setVideoPlaying(talking && !failed && face.visual !== null);
+        setVideoPlaying(talking && !failed);
         return () => setVideoPlaying(false);
-    }, [talking, failed, face.visual]);
-
-    const visual = face.visual;
+    }, [talking, failed]);
 
     /** The person has finished: freeze the face and unlock RECORD ANSWER. */
     const finish = () => {
@@ -268,17 +267,6 @@ function FaceMedia({ face, onEnded, onAnalyser }: {
         setTalking(false);
         endedRef.current();
     };
-
-    // Start video playback with sound; if the browser blocks it, fall back to muted.
-    useEffect(() => {
-        const el = videoEl.current;
-        if (!el) return;
-        el.currentTime = 0;
-        el.play().catch(() => {
-            el.muted = true;
-            el.play().catch(() => endedRef.current());
-        });
-    }, []);
 
     // Stop the voice clip, timers and audio graph when leaving the page / rewinding.
     useEffect(() => () => {
@@ -316,20 +304,18 @@ function FaceMedia({ face, onEnded, onAnalyser }: {
     /** Called when the first GIF frame is on screen. */
     const startVoice = () => {
         const a = audioEl.current;
-        if (face.audio && a) {
+        if (a) {
             a.currentTime = 0;
             connectAnalyser(a);
             a.play().catch(() => finish());
             return;
         }
-        if (visual?.kind === "gif") {
-            getGifDurationMs(visual.src)
-                .then(ms => { timerRef.current = setTimeout(finish, ms); })
-                .catch(() => finish());
-        }
+        getGifDurationMs(gif)
+            .then(ms => { timerRef.current = setTimeout(finish, ms); })
+            .catch(() => finish());
     };
 
-    if (!visual || failed) {
+    if (failed) {
         return (
             <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <span style={text(36, C.cream80)}>NO SIGNAL<Cursor w={14} h={30} /></span>
@@ -337,52 +323,39 @@ function FaceMedia({ face, onEnded, onAnalyser }: {
         );
     }
 
-    if (visual.kind === "gif") {
-        return (
-            <>
-                <GifPlayer
-                    src={visual.src}
-                    playing={talking}
-                    onStart={startVoice}
-                    onError={() => { setFailed(true); finish(); }}
-                    pixelWidth={FACE_PIXEL_WIDTH}
-                    style={{
-                        width: "100%", height: "100%", objectFit: "contain", display: "block",
-                        // 4% smaller than the window (approved): the whole face, including the
-                        // top of the head and the chin, stays inside the frame with a small margin.
-                        transform: `scale(${FACE_SCALE})`, transformOrigin: "50% 50%",
-                        ...FACE_MONITOR,
-                    }}
-                />
-                {face.audio && (
-                    <audio ref={audioEl} src={face.audio} preload="auto" onEnded={finish} onError={finish} />
-                )}
-            </>
-        );
-    }
-
     return (
-        <video
-            ref={videoEl}
-            src={visual.src}
-            playsInline
-            preload="auto"
-            onEnded={() => endedRef.current()}
-            onError={() => { setFailed(true); endedRef.current(); }}
-            style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", filter: FACE_MONITOR.filter }}
-        />
+        <>
+            <GifPlayer
+                src={gif}
+                playing={talking}
+                onStart={startVoice}
+                onError={() => { setFailed(true); finish(); }}
+                pixelWidth={FACE_PIXEL_WIDTH}
+                style={{
+                    width: "100%", height: "100%", objectFit: "contain", display: "block",
+                    // 4% smaller than the window (approved): the whole face, including the
+                    // top of the head and the chin, stays inside the frame with a small margin.
+                    transform: `scale(${FACE_SCALE})`, transformOrigin: "50% 50%",
+                    ...FACE_MONITOR,
+                }}
+            />
+            {audio && (
+                // crossOrigin: the audio comes from the App server, and Web Audio (the live
+                // sound wave) outputs silence for cross-origin media loaded without CORS.
+                <audio ref={audioEl} src={audio} crossOrigin="anonymous" preload="auto" onEnded={finish} onError={finish} />
+            )}
+        </>
     );
 }
 
 /** Left edge of the cream bars that start each transcript line (Figma x 20). */
 const TRANSCRIPT_BAR_X = 20;
-/** Separates the Dutch line from the English line in the transcript text (faceVideos.ts). */
+/** Each line of the transcript text becomes its own paragraph. */
 const LINE_BREAK = String.fromCharCode(10);
 
 /**
- * The voice clip's transcript, typed out. The Dutch line and the English
- * translation are separate paragraphs, each starting with its own #EEEECC bar
- * (approved), so the two languages are easy to tell apart.
+ * The voice clip's transcript and translation, typed out. Every line is a separate paragraph
+ * starting with its own #EEEECC bar (approved).
  */
 function Transcript({ text: full, x, y, w, size }: { text: string; x: number; y: number; w: number; size: number }) {
     const shown = useTypewriter(full, 40);
@@ -393,7 +366,6 @@ function Transcript({ text: full, x, y, w, size }: { text: string; x: number; y:
         if (el) el.scrollTop = el.scrollHeight;
     }, [shown]);
     const pad = x - TRANSCRIPT_BAR_X;
-    // Line 1 = Dutch, line 2 = English; the English bar appears when its text starts typing.
     const lines = shown.split(LINE_BREAK);
     return (
         <div ref={boxRef} className="at-scroll" style={{
@@ -402,7 +374,7 @@ function Transcript({ text: full, x, y, w, size }: { text: string; x: number; y:
         }}>
             {lines.map((line, i) => (
                 <div key={i} style={{ position: "relative", paddingLeft: pad }}>
-                    {/* Bar as tall as one text line, so the Dutch and English bars stay visibly separate */}
+                    {/* Bar as tall as one text line, so the bars of two lines stay visibly separate */}
                     <span style={{ position: "absolute", left: 0, top: Math.round(size * 0.08), width: 13, height: Math.round(size * 1.05), background: C.cream80 }} />
                     <p style={{ ...text(size, C.cream), whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{line}</p>
                 </div>

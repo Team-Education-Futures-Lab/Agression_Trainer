@@ -133,12 +133,17 @@ export interface UseSessionResult {
     disconnect:           () => void;
     selectScenario:       (scenarioId: string, entryClipId: string) => void;
     preloadClip:          (scenarioId: string, clipId: string) => void;
+    /** START / STOP RECORDING; only used with `manualResponse`. */
+    startResponse:        () => void;
+    stopResponse:         () => void;
     sendClipEnded:        (clipId: string) => void;
 }
 
 export interface UseSessionOptions {
     /** Called for every inbound ServerMessage in addition to the built-in handling. */
     onMessage?: (msg: ServerMessage) => void;
+    /** Send camera and microphone only between startResponse() and stopResponse(). */
+    manualResponse?: boolean;
 }
 
 export function useSession(capture: CaptureSession, options: UseSessionOptions = {}): UseSessionResult {
@@ -311,7 +316,7 @@ export function useSession(capture: CaptureSession, options: UseSessionOptions =
             onError: (err) => {
                 console.error("[useSession]", err);
             },
-        });
+        }, options.manualResponse);
     }
 
     const handler = handlerRef.current;
@@ -333,6 +338,8 @@ export function useSession(capture: CaptureSession, options: UseSessionOptions =
         handler.selectScenario(scenarioId, entryClipId), [handler]);
     const preloadClip    = useCallback((scenarioId: string, clipId: string) =>
         handler.preloadClip(scenarioId, clipId), [handler]);
+    const startResponse  = useCallback(() => handler.startResponse(), [handler]);
+    const stopResponse   = useCallback(() => handler.stopResponse(), [handler]);
     const sendClipEnded  = useCallback((clipId: string) =>
         handler.sendClipEnded(clipId), [handler]);
 
@@ -359,6 +366,8 @@ export function useSession(capture: CaptureSession, options: UseSessionOptions =
         disconnect,
         selectScenario,
         preloadClip,
+        startResponse,
+        stopResponse,
         sendClipEnded,
     };
 }
