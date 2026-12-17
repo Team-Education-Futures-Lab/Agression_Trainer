@@ -201,6 +201,7 @@ export class ClipController {
             clip_learning_objectives: clip.clip_learning_objectives,
             ideal_response:           clip.ideal_response,
             response_warnings:        clip.response_warnings,
+            aggression_level:         clip.aggression_level,
         };
     }
 
@@ -245,6 +246,11 @@ export class ClipController {
         this.sessions.endSession(sessionId);
         this.coord.deregisterSession(sessionId);
         if (feedbackReq) {
+            // The deterministic results first, so the results pages can show
+            // scores and turns while the LLM writes the texts.
+            if (feedbackReq.results) {
+                sendFn({ type: "session_results", session_id: sessionId, results: feedbackReq.results });
+            }
             await this.feedback.stream(sessionId, feedbackReq, sendFn);
         }
     }
@@ -273,6 +279,7 @@ export class ClipController {
                 response_tone:      "neutral",
                 notable_signals:    ["no_data"],
             },
+            signal_breakdown: [],
         };
     }
 }

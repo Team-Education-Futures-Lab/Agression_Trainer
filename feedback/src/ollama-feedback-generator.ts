@@ -1,15 +1,18 @@
 import type { FeedbackRequest, Feedback } from "@ar-training/shared";
 import type { FeedbackGeneratorInterface } from "./interfaces.js";
 import type { FeedbackConfig } from "./config.js";
+import { assembleFeedback, CRITERION_LABELS, SIGNOFFS, turnSignals } from "./report.js";
 
 // ─── OllamaFeedbackGenerator ─────────────────────────────────────────────────
 //
-// Production implementation. Formats the full session history into a prompt,
-// calls Ollama's streaming generate endpoint, and assembles a Feedback object
-// from the complete generated text.
+// Production implementation. Formats the session's results and history into a
+// prompt, calls Ollama's streaming generate endpoint, and assembles a Feedback
+// object from the complete generated text.
 //
-// The LLM is asked to produce a JSON object matching the Feedback shape so
-// the response can be parsed deterministically.
+// The LLM writes only the texts of the results report (per skill, per turn,
+// final verdict) as JSON, constrained by a JSON schema. Scores come from the
+// App container's deterministic results; anything the LLM leaves out or gets
+// wrong is filled from the template report (report.ts).
 //
 // The system prompt is generic — it describes the tool's purpose and output
 // format without assuming any specific professional role. Per-scenario context
@@ -29,7 +32,42 @@ interface OllamaRequest {
     system: string;
     /** Reasoning phase on/off for thinking-capable models — see OLLAMA_THINK. */
     think:  boolean;
+    /** JSON schema the answer must follow (Ollama structured outputs). */
+    format: object;
 }
+
+/** The shape of the report the LLM must produce. */
+const REPORT_SCHEMA = {
+    type: "object",
+    properties: {
+        criteria: {
+            type: "array",
+            items: {
+                type: "object",
+                properties: {
+                    key:        { type: "string", enum: ["tone_of_voice", "words", "body_language", "attention"] },
+                    paragraphs: { type: "array", items: { type: "string" } },
+                },
+                required: ["key", "paragraphs"],
+            },
+        },
+        turns: {
+            type: "array",
+            items: {
+                type: "object",
+                properties: {
+                    turn_id: { type: "integer" },
+                    verdict: { type: "string" },
+                    why:     { type: "string" },
+                    better:  { type: "string" },
+                },
+                required: ["turn_id", "verdict", "why", "better"],
+            },
+        },
+        final: { type: "array", items: { type: "string" } },
+    },
+    required: ["criteria", "turns", "final"],
+};
 
 interface OllamaStreamChunk {
     response: string;
@@ -56,7 +94,7 @@ export class OllamaFeedbackGenerator implements FeedbackGeneratorInterface {
         for await (const token of this.generateStream(req)) {
             tokens.push(token);
         }
-        return this._parseFeedback(req.session_id, tokens.join(""));
+        return assembleFeedback(req, tokens.join(""));
     }
 
     async *generateStream(req: FeedbackRequest): AsyncGenerator<string> {
@@ -66,6 +104,7 @@ export class OllamaFeedbackGenerator implements FeedbackGeneratorInterface {
             stream: true,
             system: this._systemPrompt(req.language),
             think:  this.think,
+            format: REPORT_SCHEMA,
         };
 
         const controller = new AbortController();
@@ -112,93 +151,61 @@ export class OllamaFeedbackGenerator implements FeedbackGeneratorInterface {
     // ── Private helpers ───────────────────────────────────────────────────────
 
     /**
-     * Generic system prompt. Describes the tool's purpose and required output
-     * format. Contains no role-specific language — that comes from the user
-     * prompt via coaching_context, learning_objectives, and clip rubric fields.
+     * System prompt: "The Company" persona and the output format. Generic:
+     * role-specific framing comes from the user prompt (coaching_context,
+     * learning objectives, per-clip ideal_response / response_warnings).
      */
     private _systemPrompt(language: string): string {
+        const lang = language.toLowerCase().startsWith("nl") ? "nl" : "en";
         return (
-            `You are a professional coach for a de-escalation training tool used in vocational education. ` +
-            `Students practise responding to simulated conflict scenarios. ` +
-            `You review the student's responses and provide structured, constructive coaching feedback. ` +
-            `The student's preferred language is "${language}". Respond entirely in that language — ` +
-            `including all field values in the JSON output. ` +
-            `\n\n` +
-            `You will receive a prompt containing the following information:\n` +
-            `- Context: the professional role and situation the student is practising.\n` +
-            `- Learning objectives: the de-escalation competencies this scenario trains (when available).\n` +
-            `- Audience: the MBO level or professional context (when available).\n` +
-            `- A series of turns, each representing one exchange in the scenario. For each turn:\n` +
-            `  - The transcript of the video clip the student was responding to, and its notable behavioural features.\n` +
-            `  - What an ideal student response would look like for this clip (when available).\n` +
-            `  - Behaviours the student should have avoided (when available).\n` +
-            `  - The student's spoken response (transcript).\n` +
-            `  - Multimodal signals from the student's webcam and microphone:\n` +
-            `    escalation score (-1.0 = strongly de-escalating, 1.0 = strongly escalating),\n` +
-            `    dominant emotion, vocal tension (0=relaxed, 1=tense), speech pace (syllables/sec),\n` +
-            `    head nod frequency (Hz), facing ratio (0=turned away, 1=facing forward),\n` +
-            `    silence ratio (fraction of clip with no student speech),\n` +
-            `    lexical de-escalation markers detected in the student's transcript,\n` +
-            `    and overall response tone (positive/neutral/negative).\n` +
+            `You write the debrief for a de-escalation training tool used in vocational education ` +
+            `(healthcare, security, defence). Trainees respond on camera to an aggressive person ` +
+            `in a simulated scenario; their response decides whether the situation escalates or calms down.\n` +
             `\n` +
-            `Use all of this information together to assess how effectively the student handled ` +
-            `the situation and where they can improve. ` +
-            `Give weight to the full picture — what the student said, how they said it, and how ` +
-            `their behaviour evolved across the session. ` +
-            `When learning objectives are provided, anchor your feedback to those competencies. ` +
-            `When ideal_response or response_warnings are provided for a turn, use them as the ` +
-            `benchmark for that turn's assessment. ` +
-            `\n\n` +
-            `You must respond with a single valid JSON object — no markdown, no explanation, no preamble. ` +
-            `The JSON must match this exact shape:\n` +
+            `VOICE\n` +
+            `You are "The Company": the stern, impersonal corporate system of a dystopian console interface. ` +
+            `Refer to yourself in the third person ("The Company commends…", "The Company advises…"). ` +
+            `Short, clipped sentences. Address the trainee directly. ` +
+            `Underneath the persona the content must be real, specific coaching: name what the trainee ` +
+            `actually said and did, and give concrete advice. Never mock or humiliate the trainee.\n` +
+            `\n` +
+            `LANGUAGE\n` +
+            `Write every text in the language with code "${language}". ` +
+            `In Dutch, The Company is "Het Bedrijf" and addresses the trainee with "je".\n` +
+            `\n` +
+            `FACTS\n` +
+            `The prompt gives the computed results: a 0–10 score and grade per skill, the outcome of the ` +
+            `conversation, and per turn the signals that were detected (helped / hurt) or missed. ` +
+            `These are facts. Never change, recompute or invent scores, grades or signals. ` +
+            `Base each explanation on the signals and on the trainee's words. ` +
+            `When a turn has an ideal response or behaviours to avoid, use them as the benchmark. ` +
+            `When learning objectives are given, connect your advice to them.\n` +
+            `\n` +
+            `OUTPUT\n` +
+            `Respond with one JSON object, no markdown:\n` +
             `{\n` +
-            `  "advice": "<structured debrief — see format below>",\n` +
-            `  "severity": "<low|medium|high>",\n` +
-            `  "highlights": ["<one string per turn>", ...]\n` +
+            `  "criteria": [ { "key": "<skill key>", "paragraphs": ["<2–4 short paragraphs>"] } ],\n` +
+            `  "turns":    [ { "turn_id": <n>, "verdict": "<one line>", "why": "<1–3 sentences>", "better": "<1–2 sentences>" } ],\n` +
+            `  "final":    ["<3–5 short paragraphs>"]\n` +
             `}\n` +
-            `\n` +
-            `ADVICE FORMAT\n` +
-            `The "advice" field must contain three clearly labelled sections, separated by blank lines:\n` +
-            `\n` +
-            `Section 1 — Per-turn summaries. One short paragraph per turn, in order. ` +
-            `Each paragraph starts with "Beurt <N>:" (or the equivalent label in the student's language). ` +
-            `Briefly describe what the actor showed, what the student did, and whether it was effective. ` +
-            `Two to four sentences per turn.\n` +
-            `\n` +
-            `Section 2 — Overall summary. One paragraph (three to five sentences) summarising how the ` +
-            `student performed across the whole session. Note any patterns — did they improve turn by turn? ` +
-            `Did tension rise or fall? Were the learning objectives met?\n` +
-            `\n` +
-            `Section 3 — Coaching advice. One paragraph (three to five sentences) with concrete, ` +
-            `actionable suggestions for what the student should practise or do differently next time. ` +
-            `Anchor this to the learning objectives when they are provided.\n` +
-            `\n` +
-            `HIGHLIGHTS FORMAT\n` +
-            `"highlights" is a list with exactly one entry per turn in the session — no more, no fewer. ` +
-            `Each entry is a single sentence identifying the most notable thing (positive or negative) ` +
-            `about the student's response in that turn. ` +
-            `Always reference the turn number. ` +
-            `Example for a three-turn session:\n` +
-            `[\n` +
-            `  "Beurt 1: student sprak rustig en gebruikte een open vraag — goede start.",\n` +
-            `  "Beurt 2: stemspanning steeg sterk toen de acteur escaleerde; de student verloor de kalme toon.",\n` +
-            `  "Beurt 3: student herstelde gedeeltelijk maar vermeed oogcontact."\n` +
-            `]\n` +
-            `\n` +
-            `SEVERITY\n` +
-            `"severity" reflects the overall escalation risk shown by the student across the session:\n` +
-            `"low"    = student consistently de-escalated or maintained calm.\n` +
-            `"medium" = mixed performance — some effective moments, some escalating behaviour.\n` +
-            `"high"   = significant escalating behaviour observed across multiple turns.`
+            `- criteria: one entry per skill key in the prompt. Explain the score from the signals, ` +
+            `then give one concrete tip. When the skill has NO DATA, say it could not be measured.\n` +
+            `- turns: one entry per turn. verdict = one short sentence starting with the turn label, ` +
+            `e.g. "${lang === "nl" ? "Beurt 2: de situatie DE-ESCALEERDE." : "Turn 2: the situation DE-ESCALATED."}" ` +
+            `why = which of the trainee's words or signals decided that (quote their words when useful). ` +
+            `better = what a stronger response would have been, based on the ideal response.\n` +
+            `- final: the overall verdict. Start with the outcome, name the strongest skill and the one to ` +
+            `work on, and end with exactly "${SIGNOFFS[lang].good}" (outcome de-escalated) or ` +
+            `"${SIGNOFFS[lang].bad}" (outcome escalated).\n` +
+            `In all texts, call skills by their name (given in the prompt), never by their key, and ` +
+            `describe signals in plain words, never with their snake_case names.`
         );
     }
 
     private _buildPrompt(req: FeedbackRequest): string {
         const context = req.coaching_context?.trim() || FALLBACK_COACHING_CONTEXT;
-
-        const lines: string[] = [
-            `Context: ${context}`,
-        ];
+        const results = req.results;
+        const lines: string[] = [`Context: ${context}`];
 
         if (req.learning_objectives?.length) {
             lines.push(`Learning objectives: ${req.learning_objectives.join(", ")}`);
@@ -207,84 +214,53 @@ export class OllamaFeedbackGenerator implements FeedbackGeneratorInterface {
             lines.push(`Target audience: ${req.target_audience}`);
         }
 
-        lines.push(
-            `Scenario: ${req.scenario_id}`,
-            `Session: ${req.session_id}`,
-            `Turns: ${req.history.length}`,
-            "",
-        );
+        if (results) {
+            const o = results.outcome;
+            lines.push(
+                "",
+                `OUTCOME: ${o.result.toUpperCase()} (aggression level ${o.start_level} → ${o.end_level}), ` +
+                `overall effectiveness ${o.score}/10.`,
+                "",
+                "SKILLS (key: score, grade):",
+            );
+            const names = CRITERION_LABELS[req.language.toLowerCase().startsWith("nl") ? "nl" : "en"];
+            for (const c of results.criteria) {
+                const name = `${c.key} (name: "${names[c.key]}")`;
+                lines.push(c.score === null
+                    ? `- ${name}: NO DATA`
+                    : `- ${name}: ${c.score}/10, ${c.grade}`);
+            }
+        }
 
+        lines.push("", `TURNS (${req.history.length}):`);
         for (const turn of req.history) {
-            const ss = turn.student_response.signal_summary;
-
-            lines.push(`--- Turn ${turn.turn_id} ---`);
-            lines.push(`Video clip: ${turn.clip.clip_id}`);
-            lines.push(`Clip transcript: ${turn.clip.transcript}`);
-            lines.push(`Notable features in clip: ${turn.clip.notable_features.join(", ") || "none"}`);
-
-            // Clip-level coaching context — surfaces scenario author guidance to the LLM.
+            const tr = results?.turns.find(t => t.turn_id === turn.turn_id);
+            lines.push("", `--- Turn ${turn.turn_id} ---`);
+            lines.push(`Actor (aggression level ${turn.clip.aggression_level}): ${turn.clip.transcript}`);
             if (turn.clip.ideal_response) {
-                lines.push(`Ideal response for this clip: ${turn.clip.ideal_response}`);
+                lines.push(`Ideal response: ${turn.clip.ideal_response}`);
             }
             if (turn.clip.response_warnings?.length) {
                 lines.push(`Behaviours to avoid: ${turn.clip.response_warnings.join("; ")}`);
             }
             if (turn.clip.clip_learning_objectives?.length) {
-                lines.push(`Competencies tested by this clip: ${turn.clip.clip_learning_objectives.join(", ")}`);
+                lines.push(`Competencies tested: ${turn.clip.clip_learning_objectives.join(", ")}`);
             }
-
-            lines.push(`Student transcript: ${turn.student_transcript || "(no speech detected)"}`);
-            lines.push(`Escalation score: ${turn.student_response.escalation_score.toFixed(3)}`);
-            lines.push(`Dominant emotion: ${turn.student_response.dominant_emotion}`);
-            lines.push(`Vocal tension: ${ss.vocal_tension.toFixed(2)}`);
-            lines.push(`Speech pace (syl/s): ${ss.speech_pace.toFixed(2)}`);
-            lines.push(`Head nod frequency (Hz): ${ss.head_nod_frequency.toFixed(2)}`);
-            lines.push(`Facing ratio: ${ss.facing_ratio.toFixed(2)}`);
-            lines.push(`Silence ratio: ${ss.silence_ratio.toFixed(2)}`);
-            lines.push(`Response tone: ${ss.response_tone}`);
-
-            if (ss.lexical_markers.length > 0) {
-                lines.push(`De-escalation markers detected: ${ss.lexical_markers.join(", ")}`);
+            lines.push(`Trainee said: ${turn.student_transcript || "(no speech detected)"}`);
+            if (tr) {
+                const s = turnSignals(tr.signals);
+                lines.push(`Result: the situation ${tr.direction.toUpperCase()} (escalation score ${tr.escalation_score.toFixed(2)}).`);
+                const crit = tr.signals.filter(v => v.detected && v.critical).map(v => v.signal);
+                if (crit.length) lines.push(`Critical failures: ${crit.join(", ")}`);
+                lines.push(`Helped: ${s.helped.join(", ") || "none"}`);
+                lines.push(`Hurt: ${s.hurt.join(", ") || "none"}`);
+                if (s.missed.length) lines.push(`Missed (expected but not shown): ${s.missed.join(", ")}`);
             } else {
-                lines.push(`De-escalation markers detected: none`);
+                lines.push(`Escalation score: ${turn.student_response.escalation_score.toFixed(2)}`);
             }
-
-            if (ss.open_gesture_ratio !== null) {
-                lines.push(`Open gesture ratio: ${ss.open_gesture_ratio.toFixed(2)}`);
-            }
-
-            if (ss.notable_signals.length > 0) {
-                lines.push(`Notable signals: ${ss.notable_signals.join(", ")}`);
-            }
-
-            lines.push("");
         }
 
-        lines.push("Provide coaching feedback as a JSON object.");
+        lines.push("", "Write the debrief as the JSON object described.");
         return lines.join("\n");
-    }
-
-    private _parseFeedback(sessionId: string, raw: string): Feedback {
-        const cleaned = raw.replace(/```json|```/g, "").trim();
-        try {
-            const parsed = JSON.parse(cleaned) as {
-                advice?:     string;
-                severity?:   "low" | "medium" | "high";
-                highlights?: string[];
-            };
-            return {
-                session_id: sessionId,
-                advice:     parsed.advice     ?? "",
-                severity:   parsed.severity   ?? "medium",
-                highlights: parsed.highlights ?? [],
-            };
-        } catch {
-            return {
-                session_id: sessionId,
-                advice:     raw.trim(),
-                severity:   "medium",
-                highlights: [],
-            };
-        }
     }
 }

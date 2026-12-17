@@ -10,15 +10,18 @@
 //                           finishes at 100 % before the next screen shows)
 //   VideoScreen           — state "active", step "watch"   (pixel-face video)
 //   RecordScreen          — state "active", step "record"  (Submit → clip_ended)
-//   ResultsLoadingScreen  — state "completed" until session_complete / feedback_unavailable
-//   ResultsScreen / DetailsScreen — results review; TRY AGAIN restarts everything
+//   ResultsLoadingScreen  — state "completed" until session_results (the scores)
+//                           arrive; the texts (session_complete.report) may
+//                           still be on their way and appear when they arrive
+//   ResultsScreen / DetailsScreen — results review (Details: one page per turn);
+//                           TRY AGAIN restarts everything
 //   StatusScreen          — queue position and errors
 //
 // Backend contract: connect() → scenarios_list → the FIRST scenario
 // is selected automatically (no scenario-select page) → for every clip the
 // client sends response_started / response_ended around each recording (camera
 // and microphone are only sent in between) and clip_ended when the user submits → clip_selected / next clip →
-// … → completed → feedback_token* → session_complete.
+// … → completed → session_results → feedback_token* → session_complete.
 //
 // Capture: the hidden <video> bound by capture.start() stays mounted for the
 // whole session so the frame loop never loses its source. The Record page
@@ -29,7 +32,7 @@
 // =============================================================================
 
 import { useEffect, useRef, useState } from "react";
-import type { ServerMessage, SessionComplete } from "@ar-training/shared";
+import type { ServerMessage, SessionComplete, SessionResults } from "@ar-training/shared";
 import { useCapture } from "../hooks/useCapture.ts";
 import { useSession } from "../hooks/useSession.ts";
 import { Stage } from "./Stage.tsx";
@@ -58,13 +61,15 @@ export function Demo() {
 
     const [uiPhase, setUiPhase] = useState<UiPhase>("boot");
     const [finalMessage, setFinalMessage] = useState<SessionComplete | null>(null);
+    const [results, setResults] = useState<SessionResults | null>(null);
     const [liveStream, setLiveStream] = useState<MediaStream | null>(null);
     const [cameraError, setCameraError] = useState<string | null>(null);
     // Which step of which round is showing; the round number is sessionHistory.length.
     const [clipStep, setClipStep] = useState<{ round: number; step: "watch" | "record" }>({ round: 0, step: "watch" });
     const [resultsShown, setResultsShown] = useState(false);
     const [review, setReview] = useState<ReviewView>({ page: "results" });
-    const [viewedDetails, setViewedDetails] = useState<boolean[]>([false, false, false, false]);
+    /** Turn indexes whose Details page has been opened. */
+    const [viewedDetails, setViewedDetails] = useState<ReadonlySet<number>>(new Set());
     // A between-rounds loading bar is on screen and has not reached 100 % yet.
     // It stays until it is full, even when the next video / the results are
     // already there (user rule: 100 % is the finish line, the bar never restarts).
@@ -78,6 +83,7 @@ export function Demo() {
             finalMessageRef.current = msg;
             setFinalMessage(msg);
         }
+        if (msg.type === "session_results") setResults(msg.results);
     };
 
     const {
@@ -133,12 +139,13 @@ export function Demo() {
         capture.stop();
         setLiveStream(null);
         setFinalMessage(null);
+        setResults(null);
         finalMessageRef.current = null;
         setCameraError(null);
         setClipStep({ round: 0, step: "watch" });
         setResultsShown(false);
         setReview({ page: "results" });
-        setViewedDetails([false, false, false, false]);
+        setViewedDetails(new Set());
         setRoundBar(false);
         autoSelected.current = false;
         setUiPhase("boot");
@@ -146,7 +153,7 @@ export function Demo() {
 
     const openDetails = (index: number) => {
         setReview({ page: "details", index });
-        setViewedDetails(v => v.map((seen, i) => seen || i === index));
+        setViewedDetails(v => new Set(v).add(index));
     };
 
     // ── Screen selection ──────────────────────────────────────────────────────
@@ -189,22 +196,38 @@ export function Demo() {
         if (roundBar) return roundLoading;
 
         if (sessionFinished) {
-            const feedbackReady = finalMessage !== null || feedbackUnavailable;
+            // The scores come first; the texts can follow while the results show.
+            const resultsReady = results !== null || finalMessage !== null || feedbackUnavailable;
             if (!resultsShown) {
-                return <ResultsLoadingScreen ready={feedbackReady} onDone={() => setResultsShown(true)} />;
+                return <ResultsLoadingScreen ready={resultsReady} onDone={() => setResultsShown(true)} />;
             }
+            if (!results || results.turns.length === 0) {
+                return <StatusScreen
+                    title="NO RESULTS"
+                    lines={["THE SERVER SENT NO RESULTS FOR THIS SESSION.", "TRY THE TRAINING AGAIN."]}
+                    buttonLabel="TRY AGAIN" onButton={handleRestart}
+                />;
+            }
+            const report = finalMessage?.report ?? null;
             if (review.page === "details") {
-                const allViewed = viewedDetails.every(Boolean);
+                const last = results.turns.length - 1;
+                const allViewed = results.turns.every((_, i) => viewedDetails.has(i));
                 return <DetailsScreen
                     key={`details-${review.index}`}
+                    results={results}
+                    report={report}
+                    feedbackFailed={feedbackUnavailable}
                     index={review.index}
                     onSelect={openDetails}
                     onBack={() => setReview({ page: "results" })}
-                    showTryAgain={review.index === 3 || allViewed}
+                    showTryAgain={review.index === last || allViewed}
                     onTryAgain={handleRestart}
                 />;
             }
-            return <ResultsScreen onDetails={() => openDetails(0)} />;
+            return <ResultsScreen
+                results={results} report={report} feedbackFailed={feedbackUnavailable}
+                onDetails={() => openDetails(0)}
+            />;
         }
 
         if (state === "active" && currentClipData !== null) {

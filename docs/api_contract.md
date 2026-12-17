@@ -347,7 +347,49 @@ conditions have `next_clip: null` (terminal clip).
 ```
 
 When `clip_id` is null the scenario is complete — the client should wait for
-`FeedbackToken` and `SessionComplete` messages.
+`SessionResults`, then `FeedbackToken` and `SessionComplete` messages.
+
+**SessionResults** — sent once when the last turn has been scored, before feedback generation starts.
+The deterministic results for the results pages (see `docs/results_feedback.md`):
+```json
+{
+  "type": "session_results",
+  "session_id": "string",
+  "results": {
+    "session_id": "string",
+    "scenario_id": "string",
+    "language": "string",
+    "criteria": [
+      {
+        "key": "tone_of_voice | words | body_language | attention",
+        "score": "integer 0-10 | null  // null = NO DATA (no turn could measure it)",
+        "grade": "GOOD | SATISFACTORY | UNSATISFACTORY | null",
+        "turn_scores": ["integer 0-10 | null  // per turn, in turn order"]
+      }
+    ],
+    "turns": [
+      {
+        "turn_id": "integer",
+        "clip_id": "string",
+        "aggression_level": "1 | 2 | 3 | 4",
+        "escalation_score": "float",
+        "direction": "escalated | de-escalated | held  // next clip's level vs this one; last turn: sign of the score",
+        "actor_transcript": "string",
+        "student_transcript": "string",
+        "signals": ["SignalVerdict  // see signal_breakdown in admin_and_tooling_api.md"],
+        "criterion_scores": { "tone_of_voice": "integer | null", "words": "…", "body_language": "…", "attention": "…" }
+      }
+    ],
+    "outcome": {
+      "result": "de-escalated | escalated",
+      "score": "integer 0-10  // (1 − average escalation score) × 5",
+      "start_level": "1 | 2 | 3 | 4",
+      "end_level": "1 | 2 | 3 | 4",
+      "average_escalation_score": "float"
+    }
+  }
+}
+```
 
 **FeedbackToken** — streamed during debrief generation
 ```json
@@ -367,9 +409,19 @@ When `clip_id` is null the scenario is complete — the client should wait for
   "severity": "low | medium | high",
   "highlights": [
     "string  // e.g. 'Turn 2: voice tension spiked when student pushed back'"
-  ]
+  ],
+  "report": {
+    "criteria": [{ "key": "tone_of_voice | words | body_language | attention", "paragraphs": ["string"] }],
+    "turns": [{ "turn_id": "integer", "verdict": "string", "why": "string", "better": "string" }],
+    "final": ["string"],
+    "source": "llm | template  // template = built from the signals because the LLM output was unusable"
+  }
 }
 ```
+
+`report` holds the texts for the results pages, written in "The Company" voice
+in the scenario's language. `advice`, `highlights` and `severity` are derived
+from it and from the results; the debug page shows them.
 
 **Error**
 ```json

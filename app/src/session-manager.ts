@@ -7,6 +7,7 @@ import type {
     SessionState
 } from "./types.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { computeResults } from "./results.js";
 
 // ─── Slot-consuming states ────────────────────────────────────────────────────
 
@@ -175,6 +176,9 @@ export class SessionManager {
         if (ctx.coaching_context)    req.coaching_context    = ctx.coaching_context;
         if (ctx.learning_objectives) req.learning_objectives = ctx.learning_objectives;
         if (ctx.target_audience)     req.target_audience     = ctx.target_audience;
+
+        const results = computeResults(ctx.session_id, ctx.scenario_id, ctx.language, req.history);
+        if (results) req.results = results;
 
         return req;
     }

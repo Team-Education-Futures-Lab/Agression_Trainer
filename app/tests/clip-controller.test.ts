@@ -574,6 +574,30 @@ describe("ClipController", () => {
             expect(callOrder.indexOf("end")).toBeLessThan(callOrder.indexOf("feedback"));
         });
 
+        it("sends session_results before feedback streaming starts", async () => {
+            const callOrder: string[] = [];
+            const results = { session_id: "s1", scenario_id: "scenario_01", language: "nl", criteria: [], turns: [], outcome: {} };
+            const sessions = makeMockSessions({
+                buildFeedbackRequest: vi.fn().mockReturnValue({
+                    session_id: "s1", scenario_id: "scenario_01", language: "nl", history: [], results,
+                }),
+            });
+            const feedback = {
+                stream: vi.fn().mockImplementation(async () => { callOrder.push("feedback"); }),
+            } as unknown as FeedbackClient;
+            const sendFn = vi.fn().mockImplementation((msg: { type: string }) => callOrder.push(msg.type));
+            const ctrl = new ClipController(
+                sessions, makeMockCoord(),
+                makeMockScenarios(makeClip("clip_01", null)),
+                feedback,
+            );
+
+            await ctrl.handleClipEnded("s1", makeClipEndedMsg("s1", "clip_01"), sendFn);
+
+            expect(sendFn).toHaveBeenCalledWith({ type: "session_results", session_id: "s1", results });
+            expect(callOrder.indexOf("session_results")).toBeLessThan(callOrder.indexOf("feedback"));
+        });
+
         it("does not transition back to ACTIVE for a terminal clip", async () => {
             const sessions = makeMockSessions();
             const ctrl     = new ClipController(

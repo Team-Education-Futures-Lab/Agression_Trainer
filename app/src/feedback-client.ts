@@ -1,4 +1,4 @@
-import type { FeedbackRequest, FeedbackToken, HeartbeatMessage, ServerError, SessionComplete } from "@ar-training/shared";
+import type { Feedback, FeedbackRequest, FeedbackToken, HeartbeatMessage, ServerError, SessionComplete } from "@ar-training/shared";
 import type { SendFn } from "./coordinator.js";
 import { TextDecoder } from "node:util";
 import { createParser, type EventSourceMessage } from "eventsource-parser";
@@ -115,7 +115,7 @@ export class FeedbackClient {
                     const data = JSON.parse(event.data) as {
                         type:      string;
                         token?:    string;
-                        feedback?: { advice: string; severity: "low" | "medium" | "high"; highlights: string[] };
+                        feedback?: Feedback;
                     };
 
                     if (data.type === "token") {
@@ -134,6 +134,7 @@ export class FeedbackClient {
                             advice:     data.feedback.advice,
                             severity:   data.feedback.severity,
                             highlights: data.feedback.highlights,
+                            report:     data.feedback.report,
                         };
                         sendFn(msg);
 

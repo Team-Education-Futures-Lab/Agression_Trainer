@@ -6,7 +6,7 @@ A web-based training tool (MBO classroom use) in which people practise de-escala
 1. The trainee opens `/demo`. An animated face speaks an aggressive voice clip.
 2. The trainee records a spoken response on camera. Camera and microphone data is only sent between START and STOP RECORDING; recording again replaces the previous take.
 3. The response is transcribed and scored (`escalation_score`, -1 calm to 1 escalating). The score decides which clip comes next.
-4. After the last clip an LLM writes a debrief. The results pages still show sample data: aligning the feedback output with them is planned.
+4. After the last clip the app computes the results (four skills scored 0–10, the outcome, every turn with the signals that decided it) and an LLM writes the texts for them. Design: `docs/results_feedback.md`.
 
 On screen, the animation with its voice clip is called a "video". That is intended.
 

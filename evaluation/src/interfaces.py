@@ -182,6 +182,20 @@ class SignalSummary:
 
 
 @dataclass
+class SignalVerdict:
+    """
+    One signal the scorer considered for a clip: detected by the student's
+    response, part of the clip's rubric, or both. Explains the escalation_score
+    to the Feedback container and the results pages.
+    """
+    signal:   str     # e.g. "calm_voice", "raised_voice", "empathy_phrase"
+    detected: bool    # True when the student's response showed this signal
+    weight:   float   # rubric weight; 0.0 when the signal is not in the clip's rubric
+    side:     str     # "de" (de-escalation rubric) | "esc" (escalation rubric) | "none"
+    critical: bool    # True when the signal is one of the clip's critical_failures
+
+
+@dataclass
 class BehaviourResult:
     """
     The result of analysing a single AnalysisWindow.
@@ -202,6 +216,8 @@ class BehaviourResult:
     dominant_emotion: str             # "calm" | "anxious" | "frustrated" | "neutral" | "distressed"
     confidence:       float           # 0.0 to 1.0
     signal_summary:   SignalSummary
+    # Every signal detected or in the clip's rubric, with its weight and side.
+    signal_breakdown: list[SignalVerdict] = field(default_factory=list)
 
 
 # ─── Debug ────────────────────────────────────────────────────────────────────

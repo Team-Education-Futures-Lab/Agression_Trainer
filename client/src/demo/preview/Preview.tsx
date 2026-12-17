@@ -8,14 +8,16 @@
 //
 // The buttons on each page move through the flow (Intro → video →
 // record → … → results → details → Try Again). Press Esc to go back to the
-// index. Nothing here talks to the server; the real training flow (Demo.tsx)
+// index. Results and Details use MOCK_RESULTS / MOCK_REPORT (resultsData.ts):
+// add texts=pending (LLM still writing) or texts=failed (Feedback unavailable),
+// and turns=<n> for another number of turns. Nothing here talks to the server; the real training flow (Demo.tsx)
 // is untouched. main.tsx only loads this file when running `npm run dev`, so
 // it is never part of the production / Docker build.
 // =============================================================================
 
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { AggressionLevel, ClipData } from "@ar-training/shared";
+import type { AggressionLevel, ClipData, FeedbackReport, SessionResults } from "@ar-training/shared";
 import { C, FONT, injectGlobalStyles } from "../theme.ts";
 import { Stage } from "../Stage.tsx";
 import { HomeScreen } from "../screens/HomeScreen.tsx";
@@ -27,7 +29,7 @@ import { DetailsScreen } from "../screens/DetailsScreen.tsx";
 import {
     BootScreen, ResultsLoadingScreen, RewindLoadingScreen, RoundLoadingScreen, StatusScreen,
 } from "../screens/LoadingScreens.tsx";
-import { CRITERIA } from "../resultsData.ts";
+import { MOCK_REPORT, MOCK_RESULTS } from "../resultsData.ts";
 import { FACE_ANIMATIONS } from "../faceVideos.ts";
 import neutralVoice from "../assets/faces/Neutral.mp3";
 import angryVoice from "../assets/faces/Angry.mp3";
@@ -122,11 +124,33 @@ function RoundPreview({ n }: { n: number }) {
     return <RoundLoadingScreen ready={ready} onDone={next} />;
 }
 
+// ─── Mock results ─────────────────────────────────────────────────────────────
+
+/** MOCK_RESULTS / MOCK_REPORT with `n` turns (the three mock turns repeated). */
+function mockResults(n: number): { results: SessionResults; report: FeedbackReport } {
+    const base = MOCK_RESULTS.turns;
+    const turns = Array.from({ length: n }, (_, i) => ({ ...base[i % base.length]!, turn_id: i + 1 }));
+    const texts = Array.from({ length: n }, (_, i) => {
+        const t = MOCK_REPORT.turns[i % base.length]!;
+        return { ...t, turn_id: i + 1, verdict: t.verdict.replace(/^Turn \d+/, `Turn ${i + 1}`) };
+    });
+    return {
+        results: {
+            ...MOCK_RESULTS,
+            turns,
+            criteria: MOCK_RESULTS.criteria.map(c => ({
+                ...c, turn_scores: Array.from({ length: n }, (_, i) => c.turn_scores[i % base.length] ?? null),
+            })),
+        },
+        report: { ...MOCK_REPORT, turns: texts },
+    };
+}
+
 // ─── Preview app ──────────────────────────────────────────────────────────────
 
 export function Preview() {
     const [route, setRoute] = useState<Route>(readRoute);
-    const [viewed, setViewed] = useState<boolean[]>([false, false, false, false]);
+    const [viewed, setViewed] = useState<ReadonlySet<number>>(new Set());
 
     useEffect(() => {
         const onPop = () => setRoute(readRoute());
@@ -141,9 +165,19 @@ export function Preview() {
         return Number.isFinite(v) && v > 0 ? v : fallback;
     };
 
+    // Mock results: carried along when moving between Results and Details.
+    const mode: Record<string, string> = {};
+    for (const key of ["texts", "turns"]) {
+        const v = route.params.get(key);
+        if (v) mode[key] = v;
+    }
+    const mock = mockResults(Math.min(Math.max(num("turns", MOCK_RESULTS.turns.length), 1), 8));
+    const report = mode["texts"] === "pending" || mode["texts"] === "failed" ? null : mock.report;
+    const feedbackFailed = mode["texts"] === "failed";
+
     const openDetails = (index: number) => {
-        setViewed(v => v.map((seen, i) => seen || i === index));
-        go("details", { i: index + 1 });
+        setViewed(v => new Set(v).add(index));
+        go("details", { ...mode, i: index + 1 });
     };
 
     let screen: ReactNode;
@@ -183,20 +217,24 @@ export function Preview() {
             screen = <RoundPreview key={num("n", 1)} n={num("n", 1)} />;
             break;
         case "results-loading":
-            screen = <ResultsLoadingScreen ready onDone={() => go("results")} />;
+            screen = <ResultsLoadingScreen ready onDone={() => go("results", mode)} />;
             break;
         case "results":
-            screen = <ResultsScreen onDetails={() => openDetails(0)} />;
+            screen = <ResultsScreen results={mock.results} report={report} feedbackFailed={feedbackFailed} onDetails={() => openDetails(0)} />;
             break;
         case "details": {
-            const index = Math.min(num("i", 1), 4) - 1;
+            const last = mock.results.turns.length - 1;
+            const index = Math.min(num("i", 1) - 1, last);
             screen = <DetailsScreen
                 key={`details-${index}`}
+                results={mock.results}
+                report={report}
+                feedbackFailed={feedbackFailed}
                 index={index}
                 onSelect={openDetails}
-                onBack={() => go("results")}
-                showTryAgain={index === 3 || viewed.every(Boolean)}
-                onTryAgain={() => { setViewed([false, false, false, false]); go("boot"); }}
+                onBack={() => go("results", mode)}
+                showTryAgain={index === last || mock.results.turns.every((_, i) => viewed.has(i))}
+                onTryAgain={() => { setViewed(new Set()); go("boot"); }}
             />;
             break;
         }
@@ -224,8 +262,8 @@ export function Preview() {
 
     // Activate the "viewed" bookkeeping when a details page is opened directly by URL.
     if (route.page === "details") {
-        const index = Math.min(num("i", 1), 4) - 1;
-        if (!viewed[index]) setViewed(v => v.map((seen, i) => seen || i === index));
+        const index = Math.min(num("i", 1) - 1, mock.results.turns.length - 1);
+        if (!viewed.has(index)) setViewed(v => new Set(v).add(index));
     }
 
     return <Stage>{screen}</Stage>;
@@ -270,7 +308,11 @@ const GROUPS: { title: string; entries: Entry[] }[] = [
         entries: [
             { label: "Results loading", page: "results-loading" },
             { label: "Results", page: "results" },
-            ...CRITERIA.map((c, i) => ({ label: `Details ${i + 1} — ${c.label}`, page: "details", params: { i: i + 1 } })),
+            { label: "Results — texts still processing", page: "results", params: { texts: "pending" } },
+            { label: "Results — feedback unavailable", page: "results", params: { texts: "failed" } },
+            { label: "Results — 6 turns", page: "results", params: { turns: 6 } },
+            ...MOCK_RESULTS.turns.map((t, i) => ({ label: `Details — Turn ${t.turn_id}`, page: "details", params: { i: i + 1 } })),
+            { label: "Details — 6 turns", page: "details", params: { turns: 6, i: 5 } },
         ],
     },
     {

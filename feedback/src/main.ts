@@ -4,8 +4,9 @@ import { loadConfig } from "./config.js";
 import { ensureModel } from "./ensure-model.js";
 import { StubFeedbackGenerator } from "./stub-feedback-generator.js";
 import { OllamaFeedbackGenerator } from "./ollama-feedback-generator.js";
+import { assembleFeedback } from "./report.js";
 import type { FeedbackGeneratorInterface } from "./interfaces.js";
-import type { Feedback, FeedbackRequest } from "@ar-training/shared";
+import type { FeedbackRequest } from "@ar-training/shared";
 
 // ─── Bootstrap ────────────────────────────────────────────────────────────────
 
@@ -106,9 +107,9 @@ app.post<{ Body: FeedbackRequest }>("/feedback/generate/stream", async (req, rep
         }
 
         // Assemble the complete Feedback object for the `complete` event.
-        // Both stub and Ollama paths accumulate the full text in `tokens`; the
-        // only difference is how that text is parsed (plain string vs JSON blob).
-        const feedback = assembleFeedback(feedbackReq.session_id, tokens.join(""));
+        // The Ollama path streams the report as JSON; the stub streams plain
+        // text, which becomes `advice` with the template report (report.ts).
+        const feedback = assembleFeedback(feedbackReq, tokens.join(""));
 
         reply.raw.write(`data: ${JSON.stringify({ type: "complete", feedback })}\n\n`);
     } catch (err) {
@@ -118,48 +119,6 @@ app.post<{ Body: FeedbackRequest }>("/feedback/generate/stream", async (req, rep
         reply.raw.end();
     }
 });
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/**
- * Assemble the final Feedback object for the SSE `complete` event from the
- * accumulated token stream.
- *
- * For the Ollama (production) path the LLM emits a JSON blob as its token
- * stream, which is parsed here. For the stub path, generateStream() also
- * yields the canned advice string which is treated as plain text — the JSON
- * parse will fail and the fallback wraps it directly as `advice`.
- *
- * This unified path avoids making a second generate() call for the stub.
- */
-function assembleFeedback(
-    sessionId: string,
-    accumulatedText: string,
-): Feedback {
-    const cleaned = accumulatedText.replace(/```json|```/g, "").trim();
-    try {
-        const parsed = JSON.parse(cleaned) as {
-            advice?:     string;
-            severity?:   "low" | "medium" | "high";
-            highlights?: string[];
-        };
-        return {
-            session_id: sessionId,
-            advice:     parsed.advice     ?? "",
-            severity:   parsed.severity   ?? "medium",
-            highlights: parsed.highlights ?? [],
-        };
-    } catch {
-        // Not valid JSON — treat the whole text as the advice string.
-        // This is the normal path for the stub, whose token stream is plain text.
-        return {
-            session_id: sessionId,
-            advice:     accumulatedText.trim(),
-            severity:   "medium",
-            highlights: [],
-        };
-    }
-}
 
 // ─── Start ────────────────────────────────────────────────────────────────────
 

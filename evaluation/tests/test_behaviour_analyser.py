@@ -772,6 +772,46 @@ class TestScorer:
         scorer = analyser._scorer(ss, meta)
         assert scorer.confidence == pytest.approx(1.0)
 
+    # ── signal_breakdown ──────────────────────────────────────────────────────
+
+    def test_breakdown_lists_rubric_signals_with_weight_side_and_detection(self):
+        analyser = self._make_analyser()
+        # vocal_tension 0.1 → calm_voice detected; nothing triggers raised_voice
+        ss = self._make_signal_summary(vocal_tension=0.1)
+        meta = make_clip_metadata(
+            de_escalation_rubric=[RubricEntry("calm_voice", 0.9), RubricEntry("empathy_phrase", 1.0)],
+            escalation_rubric   =[RubricEntry("raised_voice", 1.0)],
+        )
+        by_signal = {v.signal: v for v in analyser._scorer(ss, meta).signal_breakdown}
+        assert by_signal["calm_voice"].detected is True
+        assert by_signal["calm_voice"].side == "de"
+        assert by_signal["calm_voice"].weight == pytest.approx(0.9)
+        assert by_signal["empathy_phrase"].detected is False   # missed rubric signal
+        assert by_signal["raised_voice"].detected is False
+        assert by_signal["raised_voice"].side == "esc"
+
+    def test_breakdown_marks_critical_failures(self):
+        analyser = self._make_analyser()
+        ss = self._make_signal_summary(vocal_tension=0.95)
+        meta = make_clip_metadata(
+            escalation_rubric=[RubricEntry("raised_voice", 1.0)],
+            critical_failures=["raised_voice"],
+        )
+        verdict = next(v for v in analyser._scorer(ss, meta).signal_breakdown if v.signal == "raised_voice")
+        assert verdict.detected is True
+        assert verdict.critical is True
+
+    def test_breakdown_includes_detected_signals_outside_the_rubric(self):
+        analyser = self._make_analyser()
+        ss = self._make_signal_summary(vocal_tension=0.1)
+        meta = make_clip_metadata(de_escalation_rubric=[], escalation_rubric=[])
+        breakdown = analyser._scorer(ss, meta).signal_breakdown
+        calm = next(v for v in breakdown if v.signal == "calm_voice")
+        assert calm.side == "none"
+        assert calm.weight == 0.0
+        # no_empathy is always detected when no empathy marker was found
+        assert any(v.signal == "no_empathy" for v in breakdown)
+
 
 # ─── Debug stages builder tests ───────────────────────────────────────────────
 

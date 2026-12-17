@@ -1,10 +1,11 @@
 import type { FeedbackRequest, Feedback } from "@ar-training/shared";
 import type { FeedbackGeneratorInterface } from "./interfaces.js";
+import { severityFor, templateReport } from "./report.js";
 
 // ─── StubFeedbackGenerator ────────────────────────────────────────────────────
 //
 // Development stub. Returns a canned Dutch Feedback object without calling
-// Ollama. generateStream() yields tokens word by word with a small delay to
+// Ollama; its report is the template report built from the signals. generateStream() yields tokens word by word with a small delay to
 // simulate realistic streaming.
 //
 // Do not use in production.
@@ -30,8 +31,9 @@ export class StubFeedbackGenerator implements FeedbackGeneratorInterface {
         return {
             session_id: req.session_id,
             advice:     STUB_ADVICE,
-            severity:   "medium",
+            severity:   severityFor(req),
             highlights,
+            report:     templateReport(req),
         };
     }
 

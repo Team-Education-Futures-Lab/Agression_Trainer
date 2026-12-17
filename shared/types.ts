@@ -337,6 +337,20 @@ export interface SessionComplete {
     severity: "low" | "medium" | "high";
     /** Notable moments from the session, e.g. `"Turn 2: voice tension spiked"`. */
     highlights: string[];
+    /** Texts for the results pages (per criterion, per turn, final verdict). */
+    report: FeedbackReport;
+}
+
+/**
+ * Sent once when the last turn has been scored, before feedback generation
+ * starts. Carries the deterministic results (scores, outcome, the signals of
+ * every turn) so the results pages can show them while the LLM writes the
+ * texts, which arrive later in `SessionComplete.report`.
+ */
+export interface SessionResultsMessage {
+    type: "session_results";
+    session_id: string;
+    results: SessionResults;
 }
 
 /**
@@ -482,6 +496,7 @@ export type ServerMessage =
     | ClipCandidates
     | ClipSelected
     | SessionComplete
+    | SessionResultsMessage
     | FeedbackToken
     | HeartbeatMessage
     | DebugEval
@@ -828,6 +843,25 @@ export interface BehaviourResult {
      */
     confidence: number;
     signal_summary: SignalSummary;
+    /**
+     * Every signal that was detected or is in the clip's rubric: explains the
+     * escalation_score (what helped, what hurt, which rubric signals were missed).
+     */
+    signal_breakdown: SignalVerdict[];
+}
+
+/** One signal the scorer considered for a clip. Part of `BehaviourResult.signal_breakdown`. */
+export interface SignalVerdict {
+    /** e.g. `"calm_voice"`, `"raised_voice"`, `"empathy_phrase"`. */
+    signal: string;
+    /** True when the student's response showed this signal. */
+    detected: boolean;
+    /** Rubric weight; 0 when the signal is not in the clip's rubric. */
+    weight: number;
+    /** Which rubric the signal is in: de-escalation, escalation, or neither. */
+    side: "de" | "esc" | "none";
+    /** True when the signal is one of the clip's `critical_failures`. */
+    critical: boolean;
 }
 
 // ─── Feedback — cross-container types ────────────────────────────────────────
@@ -847,6 +881,8 @@ export interface ClipMetadataForFeedback {
     clip_learning_objectives: string[];
     ideal_response: string | null;
     response_warnings: string[];
+    /** The clip's aggression level (1 calm … 4 most aggressive). */
+    aggression_level: AggressionLevel;
 }
 
 /**
@@ -896,6 +932,11 @@ export interface FeedbackRequest {
      * Used by the Feedback LLM to calibrate vocabulary and complexity.
      */
     target_audience?: string;
+    /**
+     * Deterministic results computed by the App container from `history`.
+     * The Feedback LLM explains these; it does not change the scores.
+     */
+    results?: SessionResults;
 }
 
 /**
@@ -912,6 +953,80 @@ export interface Feedback {
     severity: "low" | "medium" | "high";
     /** Notable moments from the session, e.g. `"Turn 2: voice tension spiked"`. */
     highlights: string[];
+    /** Texts for the results pages. */
+    report: FeedbackReport;
+}
+
+// ─── Session results ──────────────────────────────────────────────────────────
+//
+// What the trainee sees at the end of a session: four skills scored 0–10, the
+// conversation's outcome, and one entry per turn. Scores are computed
+// deterministically by the App container (app/src/results.ts) from the
+// signal_breakdown of each turn; the Feedback LLM only writes the texts.
+// See docs/results_feedback.md.
+
+/** The four skills on the results chart. */
+export type CriterionKey = "tone_of_voice" | "words" | "body_language" | "attention";
+
+export type Grade = "GOOD" | "SATISFACTORY" | "UNSATISFACTORY";
+
+export interface CriterionResult {
+    key: CriterionKey;
+    /** 0–10, the average over the turns with data. Null when no turn had data. */
+    score: number | null;
+    grade: Grade | null;
+    /** Score per turn, in turn order; null where the turn had no data for this skill. */
+    turn_scores: (number | null)[];
+}
+
+export interface TurnResult {
+    turn_id: number;
+    clip_id: string;
+    aggression_level: AggressionLevel;
+    /** -1 calm … 1 escalating: the score that chose the next clip. */
+    escalation_score: number;
+    /**
+     * Where the conversation went after this turn: the next clip's aggression
+     * level compared to this one's. For the last turn (no next clip) the sign
+     * of escalation_score decides.
+     */
+    direction: "escalated" | "de-escalated" | "held";
+    /** What the actor said (the video transcript). */
+    actor_transcript: string;
+    student_transcript: string;
+    signals: SignalVerdict[];
+    /** Score per skill for this turn; null where there was no data. */
+    criterion_scores: Record<CriterionKey, number | null>;
+}
+
+export interface SessionOutcome {
+    result: "de-escalated" | "escalated";
+    /** 0–10: (1 − average escalation score) × 5. */
+    score: number;
+    start_level: AggressionLevel;
+    end_level: AggressionLevel;
+    average_escalation_score: number;
+}
+
+export interface SessionResults {
+    session_id: string;
+    scenario_id: string;
+    language: string;
+    criteria: CriterionResult[];
+    turns: TurnResult[];
+    outcome: SessionOutcome;
+}
+
+/** The texts for the results pages, written by the Feedback container. */
+export interface FeedbackReport {
+    /** Why each skill got its score, plus tips. */
+    criteria: { key: CriterionKey; paragraphs: string[] }[];
+    /** Per turn: a one-line verdict, why it went this way, and what would have been better. */
+    turns: { turn_id: number; verdict: string; why: string; better: string }[];
+    /** The overall verdict (Results page, "Final Result Breakdown"). */
+    final: string[];
+    /** "llm" when written by the LLM, "template" when built from the signals as a fallback. */
+    source: "llm" | "template";
 }
 
 // ─── Client-side session state ────────────────────────────────────────────────

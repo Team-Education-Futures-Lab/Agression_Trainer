@@ -58,7 +58,7 @@ import os
 import re
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -71,6 +71,7 @@ from interfaces import (
     BehaviourResult,
     DebugStages,
     SignalSummary,
+    SignalVerdict,
     WordTiming,
 )
 
@@ -322,6 +323,36 @@ class _ScorerResult:
     de_weight_total:     float
     esc_weight_total:    float
     raw_score_pre_clamp: float
+    signal_breakdown:    list[SignalVerdict] = field(default_factory=list)
+
+
+def _signal_breakdown(detected: set[str], metadata) -> list[SignalVerdict]:
+    """
+    One SignalVerdict per signal that was detected or is in the clip's rubric,
+    in rubric order (de-escalation, escalation), then the other detected
+    signals alphabetically. Shows which signals moved the escalation_score
+    and which rubric signals the student missed.
+    """
+    critical = set(metadata.critical_failures)
+    verdicts: list[SignalVerdict] = []
+    seen: set[str] = set()
+    for side, rubric in (("de", metadata.de_escalation_rubric), ("esc", metadata.escalation_rubric)):
+        for entry in rubric:
+            if entry.signal in seen:
+                continue
+            seen.add(entry.signal)
+            verdicts.append(SignalVerdict(
+                signal   = entry.signal,
+                detected = entry.signal in detected,
+                weight   = float(entry.weight),
+                side     = side,
+                critical = entry.signal in critical,
+            ))
+    for sig in sorted(detected - seen):
+        verdicts.append(SignalVerdict(
+            signal=sig, detected=True, weight=0.0, side="none", critical=sig in critical,
+        ))
+    return verdicts
 
 
 # ─── BehaviourAnalyser ────────────────────────────────────────────────────────
@@ -463,6 +494,7 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
             dominant_emotion = audio_r.dominant_emotion,
             confidence       = scorer_r.confidence,
             signal_summary   = signal_summary,
+            signal_breakdown = scorer_r.signal_breakdown,
         )
 
         stages: DebugStages | None = None
@@ -825,6 +857,7 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
             de_weight_total     = de_total,
             esc_weight_total    = esc_total,
             raw_score_pre_clamp = raw_pre_clamp,
+            signal_breakdown    = _signal_breakdown(detected, metadata),
         )
 
     # ── Debug ─────────────────────────────────────────────────────────────────

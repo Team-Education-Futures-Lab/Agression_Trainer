@@ -253,6 +253,7 @@ This table states which fields travel to each AI container at runtime. Fields no
 | `clip_learning_objectives` |              —              |              ✓               | Feedback only                                          |
 | `ideal_response`           |              —              |              ✓               | Feedback only                                          |
 | `response_warnings`        |              —              |              ✓               | Feedback only                                          |
+| `aggression_level`         |              —              |              ✓               | Feedback: the results pages' turn timeline and outcome |
 | `branch_conditions`        |              ✓              |              ✓               | Included in `ClipMetadata`; used by App for branching  |
 | `audio_url`                |              ✓              |              —               | Constructed by App; ignored by Evaluation              |
 | `coaching_context`         |              —              |              ✓               | Scenario-level                                         |

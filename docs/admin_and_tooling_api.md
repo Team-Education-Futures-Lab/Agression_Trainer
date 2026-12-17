@@ -520,11 +520,22 @@ not forwarded to the Evaluation container — they are Feedback-only.
         "lexical_markers": ["string  // matched categories: empathy_phrase, validation, open_question"],
         "response_tone": "string  // 'positive', 'neutral', or 'negative'",
         "notable_signals": ["string  // e.g. 'stub_mode', 'no_hands_detected', 'critical_failure:raised_voice'"]
-    }
+    },
+    "signal_breakdown": [
+        {
+            "signal": "string  // e.g. 'calm_voice', 'raised_voice', 'empathy_phrase'",
+            "detected": "boolean  // the student's response showed this signal",
+            "weight": "float  // rubric weight; 0.0 when not in the clip's rubric",
+            "side": "'de' | 'esc' | 'none'  // de-escalation rubric, escalation rubric, or neither",
+            "critical": "boolean  // one of the clip's critical_failures"
+        }
+    ]
 }
 ```
 
 **Signal and response notes:**
+
+- `signal_breakdown` explains the `escalation_score`: one entry per signal that was detected or is in the clip's rubric (rubric order, then other detected signals alphabetically). Detected `de` signals lowered the score, detected `esc` signals raised it, and undetected `de` signals are what the student missed. The App container uses it to compute the results pages' scores (`app/src/results.ts`).
 
 - `dominant_emotion` is derived from the audio emotion classifier (Stage A), not facial expression recognition. Values: `calm`, `anxious`, `frustrated`, `neutral`, `distressed`.
 - `open_gesture_ratio` is `null` (not `0`) when hands were not detected for the majority of the clip, to distinguish a genuinely closed-hand student from one whose hands were off-camera.
@@ -537,7 +548,8 @@ not forwarded to the Evaluation container — they are Feedback-only.
 
 A non-2xx response is treated as a failed evaluation. The App falls back to a
 neutral `BehaviourResult` (score 0, emotion "neutral", confidence 0, all
-`signal_summary` floats at 0, `open_gesture_ratio` null, empty arrays) and the
+`signal_summary` floats at 0, `open_gesture_ratio` null, empty arrays,
+`notable_signals: ["no_data"]`, empty `signal_breakdown`) and the
 session continues normally — the first branch condition at score ≥ 0 is selected.
 
 ---
@@ -604,7 +616,8 @@ testing and tooling. For the normal production path use
                 "notable_features": ["string"],
                 "clip_learning_objectives": ["string"],
                 "ideal_response": "string | null",
-                "response_warnings": ["string"]
+                "response_warnings": ["string"],
+                "aggression_level": "1 | 2 | 3 | 4"
             },
             "student_response": {
                 "window_id": "string",
@@ -623,33 +636,42 @@ testing and tooling. For the normal production path use
                     "lexical_markers": ["string"],
                     "response_tone": "string",
                     "notable_signals": ["string"]
-                }
+                },
+                "signal_breakdown": ["SignalVerdict  // see POST /evaluate/analyse"]
             },
             "student_transcript": "string"
         }
-    ]
+    ],
+    "results": "SessionResults | undefined  // deterministic scores, outcome and turns; see the session_results message in api_contract.md"
 }
 ```
 
 **Notes on `clip` fields in history:**
 
-The `clip` object sent to Feedback carries only the fields relevant to coaching: `clip_id`, `scenario_id`, `transcript`, `notable_features`, `clip_learning_objectives`, `ideal_response`, and `response_warnings`. Evaluation-only fields (`scoring_mode`, `de_escalation_rubric`, `escalation_rubric`, `critical_failures`, `score_range`, `clip_duration_seconds`) are stripped by the App container before the `FeedbackRequest` is assembled — they are machine-scoring inputs with no value to the LLM.
+The `clip` object sent to Feedback carries only the fields relevant to coaching: `clip_id`, `scenario_id`, `transcript`, `notable_features`, `clip_learning_objectives`, `ideal_response`, `response_warnings`, and `aggression_level`. Evaluation-only fields (`scoring_mode`, `de_escalation_rubric`, `escalation_rubric`, `critical_failures`, `score_range`, `clip_duration_seconds`) are stripped by the App container before the `FeedbackRequest` is assembled — they are machine-scoring inputs with no value to the LLM.
 
 **Scenario-level optional fields:**
 
 - `coaching_context` — free-text description of the professional role the student is practising. When absent the Feedback container falls back to a generic Dutch de-escalation context.
 - `learning_objectives` — array of de-escalation competency labels the scenario trains. When present, the LLM anchors its advice to these objectives.
 - `target_audience` — MBO level or professional context. When present, the LLM calibrates vocabulary and complexity.
+- `results` — the App container's deterministic results. The LLM receives the scores and signals as facts and writes only the texts; it may not change scores.
 
 **Response 200** — Feedback
 ```json
 {
     "session_id": "string",
-    "advice": "string",
-    "severity": "low | medium | high",
-    "highlights": ["string"]
+    "advice": "string  // derived from the report (or the raw text when the model did not return JSON)",
+    "severity": "low | medium | high  // from the outcome score: ≥7 low, ≥5 medium, else high",
+    "highlights": ["string  // one per turn: verdict and why"],
+    "report": "FeedbackReport  // see session_complete in api_contract.md"
 }
 ```
+
+The Ollama generator asks for the report as JSON constrained by a JSON schema
+(`format` in the Ollama request). Any skill or turn the model leaves out or
+returns unusable is filled from the template report built from the signals
+(`feedback/src/report.ts`), so the results pages always have every text.
 
 ---
 

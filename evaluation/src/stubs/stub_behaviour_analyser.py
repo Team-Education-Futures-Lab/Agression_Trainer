@@ -10,6 +10,9 @@ Score derivation:
     the notable_features heuristic (challenging features → 0.4, else -0.2).
   - Otherwise, compares the sum of weights in each rubric. If the escalation
     side is heavier or equal, returns 0.4; otherwise -0.2.
+  - signal_breakdown lists the clip's rubric signals: every other de-escalation
+    signal (1st, 3rd, ...) and escalation signal (2nd, 4th, ...) counts as
+    detected, so the results pages get a plausible mix to show.
   - The raw score is clamped to the clip's declared score_range before returning,
     so stub scores respect the scenario author's declared range.
 
@@ -24,6 +27,7 @@ from interfaces import (
     BehaviourResult,
     DebugStages,
     SignalSummary,
+    SignalVerdict,
 )
 
 _CHALLENGING_FEATURES = {"raised_voice", "aggressive_posture", "pointing_gesture"}
@@ -89,6 +93,17 @@ class StubBehaviourAnalyser(BehaviourAnalyserInterface):
                 response_tone      = "neutral",
                 notable_signals    = ["stub_mode"],
             ),
+            signal_breakdown = [
+                SignalVerdict(
+                    signal   = e.signal,
+                    detected = (i % 2 == 0) if side == "de" else (i % 2 == 1),
+                    weight   = float(e.weight),
+                    side     = side,
+                    critical = e.signal in meta.critical_failures,
+                )
+                for side, rubric in (("de", meta.de_escalation_rubric), ("esc", meta.escalation_rubric))
+                for i, e in enumerate(rubric)
+            ],
         )
 
         stages = _STUB_DEBUG_STAGES if collect_debug else None
