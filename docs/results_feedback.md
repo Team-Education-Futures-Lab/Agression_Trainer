@@ -103,6 +103,19 @@ The on-screen labels are English; the texts from the Feedback container are in t
 
 The dev preview (`/demo?preview`) uses mock `SessionResults` and LLM texts.
 
+## Model
+
+The Feedback container runs `gemma4:26b` (set in `feedback/.env`). Compared with `gemma4:12b` on two sample Dutch sessions, 3 runs each, on a DGX Spark:
+
+| | gemma4:12b | gemma4:26b |
+|---|---|---|
+| Speed | ~26 tokens/s | ~79 tokens/s |
+| Time for one debrief | 27–48 s | 11–13.5 s |
+| Valid report (JSON) | 6 of 6 | 6 of 6 |
+| Scores restated correctly | No (one skill called unmeasurable when it scored 0) | Yes |
+
+The 26b quotes the trainee's words more, spells Dutch better and keeps "The Company" voice more consistently. It still makes the occasional slip in wording.
+
 ## Open questions for the teachers
 
 These don't block the build:

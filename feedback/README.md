@@ -202,7 +202,7 @@ To test real generation, pull the model first (only needed once — persisted in
 
 ```bash
 docker compose up -d ollama
-docker compose exec ollama ollama pull llama3.2
+docker compose exec ollama ollama pull gemma4:26b
 ```
 
 Then set `FEEDBACK_GENERATOR=production` in `feedback/.env` and start the full stack:

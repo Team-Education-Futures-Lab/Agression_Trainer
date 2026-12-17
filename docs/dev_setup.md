@@ -57,7 +57,7 @@ for the full first-time setup options.
 #    The ollama/ollama image runs a server as its entrypoint, so the pull must
 #    be done by exec-ing into a running container rather than via `run`.
 docker compose up -d ollama
-docker compose exec ollama ollama pull llama3.2
+docker compose exec ollama ollama pull gemma4:26b
 
 # 4. Start the full stack
 docker compose up --build client app transcription evaluation feedback ollama
@@ -398,7 +398,7 @@ docker compose logs -f feedback
 
 # Pull an Ollama model (stored in models/ on the host — only needed once)
 docker compose up -d ollama
-docker compose exec ollama ollama pull llama3.2
+docker compose exec ollama ollama pull gemma4:26b
 
 # Log in and obtain a JWT
 curl -X POST http://localhost:3001/auth/login \

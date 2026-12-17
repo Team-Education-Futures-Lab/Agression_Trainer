@@ -108,7 +108,7 @@ docker compose up --build app client transcription evaluation feedback
 
 ```bash
 docker compose up -d ollama
-docker compose exec ollama ollama pull llama3.2
+docker compose exec ollama ollama pull gemma4:26b
 docker compose up --build client app transcription evaluation feedback ollama
 ```
 
