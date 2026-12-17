@@ -424,6 +424,49 @@ class TestStageB:
         result = analyser._stage_b(frames)
         assert result.head_nod_frequency == pytest.approx(1.5, abs=0.5)
 
+    @staticmethod
+    def _head_frames(head_y, n=120, fps=30.0):
+        """Forward-facing frames, face height 0.15, head at head_y(t)."""
+        frames = []
+        for i in range(n):
+            t  = i / fps
+            y  = head_y(t)
+            lm = make_face_landmarks_forward()
+            lm[1]   = make_landmark(y=y + 0.07)
+            lm[10]  = make_landmark(y=y - 0.07)
+            lm[152] = make_landmark(y=y + 0.08)
+            frames.append(VideoFrame(
+                session_id="s1", frame_id=i, timestamp=t,
+                face_landmarks=lm, left_hand=[], right_hand=[],
+            ))
+        return frames
+
+    def test_still_head_with_jitter_is_not_nodding(self):
+        # Regression: the FFT peak always lies in the nod band, so a face that
+        # only shows landmark jitter used to count as active listening.
+        rng      = np.random.default_rng(0)
+        jitter   = rng.normal(0.0, 0.0005, 120)
+        analyser = self._make_analyser()
+        result   = analyser._stage_b(self._head_frames(lambda t: 0.4 + jitter[round(t * 30)]))
+        assert result.nod_fft_peak_hz >= 0.5          # the old, misleading value
+        assert result.head_nod_frequency == 0.0
+        assert result.nod_amplitude < 0.02
+
+    def test_slow_drift_is_not_nodding(self):
+        # Leaning in towards the camera over the whole response.
+        analyser = self._make_analyser()
+        result   = analyser._stage_b(self._head_frames(lambda t: 0.4 + 0.01 * t))
+        assert result.head_nod_frequency == 0.0
+
+    def test_clear_nod_is_detected(self):
+        # Nodding at 1 Hz, 10% of face height peak to peak.
+        analyser = self._make_analyser()
+        result   = analyser._stage_b(
+            self._head_frames(lambda t: 0.4 + 0.0075 * math.sin(2 * math.pi * t))
+        )
+        assert result.head_nod_frequency == pytest.approx(1.0, abs=0.3)
+        assert result.nod_amplitude >= 0.02
+
     def test_total_frame_count_matches_input(self):
         analyser = self._make_analyser()
         frames   = [make_frame() for _ in range(15)]
@@ -446,16 +489,17 @@ class TestStageB:
 # ─── Stage C tests (sentiment model mocked) ───────────────────────────────────
 
 class TestStageC:
-    def _make_analyser(self, sentiment_label: str = "neutral") -> BehaviourAnalyser:
+    def _make_analyser(self, sentiment_label: str = "neutral", score: float = 0.9) -> BehaviourAnalyser:
         from behaviour_analyser import _compile_lexical_patterns, _load_analyser_config
         from pathlib import Path
         toml_path = Path(__file__).parent.parent / "evaluation_config.toml"
         with patch("behaviour_analyser.BehaviourAnalyser.__init__", return_value=None):
             analyser = BehaviourAnalyser.__new__(BehaviourAnalyser)
-        _, lexical = _load_analyser_config(toml_path)
+        thresholds, lexical = _load_analyser_config(toml_path)
+        analyser._thresholds       = thresholds
         analyser._lexical_patterns = _compile_lexical_patterns(lexical)
         analyser._sentiment_pipeline = MagicMock(
-            return_value=[{"label": sentiment_label, "score": 0.9}]
+            return_value=[{"label": sentiment_label, "score": score}]
         )
         return analyser
 
@@ -545,6 +589,82 @@ class TestStageC:
         analyser = self._make_analyser("negative")
         result   = analyser._stage_c("dit is helemaal fout", [], 10.0)
         assert result.response_tone == "negative"
+
+    def test_speech_pace_includes_pauses_between_words(self):
+        # 2 + 2 syllables; 1.0 s of words inside a 2.0 s stretch of speech.
+        analyser = self._make_analyser("neutral")
+        words = [
+            WordTiming(word="hallo",  start=0.0, end=0.5),
+            WordTiming(word="wereld", start=1.5, end=2.0),
+        ]
+        result = analyser._stage_c("hallo wereld", words, 10.0)
+        assert result.speech_span_s     == pytest.approx(2.0)
+        assert result.speech_duration_s == pytest.approx(1.0)
+        assert result.speech_pace       == pytest.approx(4 / 2.0)
+
+    def test_unsure_negative_sentiment_counts_as_neutral(self):
+        analyser = self._make_analyser("negative", score=0.6)
+        result   = analyser._stage_c("ik hoor dat je boos bent", [], 10.0)
+        assert result.response_tone       == "neutral"
+        assert result.sentiment_raw_label == "negative"
+
+    def test_unsure_positive_sentiment_counts_as_neutral(self):
+        analyser = self._make_analyser("positive", score=0.5)
+        result   = analyser._stage_c("fijn dat we praten", [], 10.0)
+        assert result.response_tone == "neutral"
+
+    def test_escalating_phrase_is_negative_whatever_the_model_says(self):
+        analyser = self._make_analyser("positive", score=0.99)
+        result   = analyser._stage_c("Rustig maar, doe even normaal.", [], 10.0)
+        assert result.response_tone   == "negative"
+        assert result.lexical_markers == []
+
+    def test_escalating_phrase_in_english(self):
+        analyser = self._make_analyser("neutral")
+        result   = analyser._stage_c("Calm down, I want to help.", [], 10.0, "en")
+        assert result.response_tone   == "negative"
+        assert result.lexical_markers == ["empathy_phrase"]
+
+    def test_refusal_is_not_validation(self):
+        analyser = self._make_analyser("neutral")
+        result   = analyser._stage_c("Nee, dat mag niet.", [], 10.0)
+        assert "validation" not in result.lexical_markers
+
+    # The spoken lines from the ideal responses of scenario_06 (Agressieve man)
+    # that aim to acknowledge, ask or affirm. Each must earn a Words signal.
+    # Left out: "Ik ga nu een stap terug doen…", a safety move, not empathy.
+    SCENARIO_06_IDEAL_LINES = [
+        "Ik lach niet om jou, ik wil gewoon rustig met je praten.",
+        "Ik ga daar niet heen, maar ik wil wel met je praten.",
+        "Nee, ik ben niet bang. Ik wil wel begrijpen waarom je zo boos bent.",
+        "Ik wil graag begrijpen wat er aan de hand is. Vertel me wat er is.",
+        "Dat begrijp ik, het spijt me voor het misverstand.",
+        "Ik hoor dat je erg gefrustreerd bent. Ik wil je graag helpen als je dat wil.",
+        "Ik hoor dat je boos bent. Wat is er aan de hand?",
+        "Ik wil graag begrijpen wat er speelt. Kun je me vertellen wat er is?",
+        "Ja, ik luister naar je. Ik ben hier.",
+        "Oké, ik begrijp het. Als je toch wil praten, ben ik er.",
+        "Ik hoor dat je heel boos bent. Ik ga je geen reden geven om dat te doen.",
+        "Ik ga nergens heen, maar ik ben hier om te luisteren.",
+        "Ik ben hier en ik luister naar je. Vertel me wat er is.",
+        "Ik hoor je. Je hoeft me niets te laten luisteren, ik ben al aan het luisteren.",
+        "Ik hoor je. Het is oké om even stoom af te blazen.",
+        "Wat zou jou helpen op dit moment?",
+        "Ik hoor dat je je zo voelt. Ik hoop dat het wat rustiger wordt.",
+    ]
+
+    @pytest.mark.parametrize("line", SCENARIO_06_IDEAL_LINES)
+    def test_scenario_06_ideal_lines_earn_a_words_signal(self, line):
+        analyser = self._make_analyser("neutral")
+        result   = analyser._stage_c(line, [], 10.0)
+        assert result.lexical_markers, line
+        assert result.response_tone != "negative", line
+
+    def test_new_phrases_reach_each_category(self):
+        analyser = self._make_analyser("neutral")
+        assert analyser._stage_c("Dat begrijp ik.", [], 10.0).lexical_markers == ["empathy_phrase"]
+        assert analyser._stage_c("Vertel maar.", [], 10.0).lexical_markers   == ["open_question"]
+        assert analyser._stage_c("Dat is terecht.", [], 10.0).lexical_markers == ["validation"]
 
     def test_sentiment_failure_falls_back_to_neutral(self):
         from behaviour_analyser import _compile_lexical_patterns, _load_analyser_config
@@ -902,6 +1022,7 @@ class TestDebugStagesBuilder:
         assert b["total_frame_count"]    == 20
         assert b["hands_detected_ratio"] == pytest.approx(0.9)
         assert "nod_fft_peak_hz"         in b
+        assert "nod_amplitude"           in b
 
     def test_stage_c_fields(self):
         analyser = self._make_analyser()
@@ -918,6 +1039,8 @@ class TestDebugStagesBuilder:
         assert c["sentiment_raw_score"] == pytest.approx(0.85)
         assert c["speech_duration_s"]   == pytest.approx(8.0)
         assert c["silence_duration_s"]  == pytest.approx(2.0)
+        assert "speech_span_s"          in c
+        assert "speech_pace"            in c
 
     def test_scorer_fields(self):
         analyser = self._make_analyser()

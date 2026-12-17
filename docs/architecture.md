@@ -129,7 +129,7 @@ Stages A, B, and C run independently and can be parallelised; the Scorer stage d
 
 - **Wrist and fingertip displacement vectors** — position difference between consecutive frames for each detected hand landmark. Used to compute `gesture_activity` (variance across the clip).
 - **Hand configuration classification** — whether each detected hand shows an open-palm or closed/pointing configuration, based on the angular geometry of finger landmarks. Used to compute `open_gesture_ratio`.
-- **Head landmark Y-coordinates** — vertical position of nose tip and forehead landmarks across frames. Smoothed with a rolling window; the peak frequency of vertical oscillation is extracted as `head_nod_frequency`.
+- **Head landmark Y-coordinates** — vertical position of nose tip and forehead landmarks across frames. Smoothed with a rolling window; the peak frequency of vertical oscillation is extracted as `head_nod_frequency`. It is 0 unless the head moves enough in the nod band (0.5–3 Hz): at least 2% of face height (forehead to chin), so a still face on camera does not count as nodding.
 - **Face mesh lateral symmetry** — the horizontal spread between equivalent left/right face contour landmarks (e.g. cheekbone and ear-region landmarks) across frames. When the student faces the camera, left and right landmarks are approximately symmetric; when turned away, one side collapses. The fraction of frames where the face is estimated to be forward-facing is extracted as `facing_ratio`. Note: the client capture pipeline uses MediaPipe face mesh (478 face-only landmarks) and does not include body pose or shoulder landmarks. `facing_ratio` is therefore a face-mesh-based estimate, not a shoulder-detection measurement.
 - **Hand detection presence flag** — whether at least one hand landmark array is non-empty in each frame. The ratio of hand-detected frames across the clip determines whether `open_gesture_ratio` can be computed reliably.
 
@@ -146,9 +146,9 @@ Stages A, B, and C run independently and can be parallelised; the Scorer stage d
 **Process:**
 
 - **Silence ratio** — length of the recorded response (`response_duration_seconds`) minus cumulative speech duration derived from word timing boundaries, divided by the response length. When `words` is empty (stub pool or no speech detected), falls back to `0.0` if the transcript is non-empty or `1.0` if it is empty.
-- **Speech pace** — syllable count estimated from word tokens divided by cumulative speech duration from word timings, expressed as syllables per second of actual speech. When `words` is empty, falls back to syllable count divided by `response_duration_seconds`.
+- **Speech pace** — syllable count estimated from word tokens divided by the time from the first word's start to the last word's end, pauses included, in syllables per second. When `words` is empty, falls back to syllable count divided by `response_duration_seconds`.
 - **Lexical de-escalation markers** — pattern matching against phrase lists in the scenario's language (`evaluation_config.toml`): empathy acknowledgements (e.g. "ik begrijp", "dat klinkt moeilijk", "ik hoor je"), validation phrases, and open-question structures. Output is a list of matched marker strings.
-- **Response tone** — a three-class (positive/neutral/negative) classification of the student's full transcript using a lightweight pre-trained Dutch or multilingual sentiment classifier. Captures defensive, dismissive, or hostile phrasing that does not match specific marker patterns.
+- **Response tone** — a three-class (positive/neutral/negative) classification of the student's full transcript using a lightweight pre-trained Dutch or multilingual sentiment classifier. A label counts only above a minimum confidence (`positive_tone_min_confidence`, `negative_tone_min_confidence`), because the model often calls de-escalating Dutch negative. Escalating phrases (`negative_tone_phrases`, e.g. "rustig maar", "doe normaal") make the tone negative whatever the model says.
 
 **Outputs:** `silence_ratio` (float), `speech_pace` (float), `lexical_markers` (list of strings), `response_tone` (positive/neutral/negative)
 

@@ -42,6 +42,7 @@ One shared table maps each evaluation signal to a criterion:
 | Attention | `open_posture` (facing), `active_listening` (nodding) | `turning_away` |
 
 - **Score per turn per criterion.** Add up the clip's rubric weights for the positive signals detected in that criterion, and subtract the weights for the negative ones. Divide by that criterion's total rubric weight in the clip, then map the result to 0–10. Signals that aren't in the clip's rubric get a default weight from the mapping table.
+- **How the signals are measured.** `measured_pace` and `fast_speech` use the pace from the first word to the last, pauses included (thresholds 4.0 and 5.5 syllables/s). `negative_tone` comes from the sentiment model only when it is confident (0.85), because it often calls de-escalating Dutch negative; `positive_tone` needs 0.6, since a false positive costs no one points; escalating phrases such as "rustig maar" always count as `negative_tone`. `active_listening` needs real head movement, not just a face on camera. Thresholds and phrase lists are in `evaluation/evaluation_config.toml`.
 - **Score per criterion.** The average over the turns that had data for it. Without any data (hands never visible, no speech), the criterion shows `NO DATA` instead of 0.
 - **Grade.** GOOD ≥ 7, SATISFACTORY 5–6, UNSATISFACTORY ≤ 4. The thresholds are in config.
 

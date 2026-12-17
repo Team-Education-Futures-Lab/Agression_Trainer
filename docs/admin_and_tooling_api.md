@@ -491,7 +491,7 @@ assembled by the App container from all `TranscriptMessage.words` arrays receive
 during the clip. It is an empty array when the stub transcription pool is in use
 or when no speech was detected. The Evaluation container uses word boundaries to
 compute `silence_ratio` (fraction of `response_duration_seconds` with no speech) and
-`speech_pace` (syllables per second of actual speech time). When `words` is empty
+`speech_pace` (syllables per second from the first word to the last, pauses included). When `words` is empty
 both signals fall back to approximations based on the response duration.
 
 `response_duration_seconds` is the length of the recorded response, derived from
@@ -511,7 +511,7 @@ not forwarded to the Evaluation container — they are Feedback-only.
     "confidence": "float  // 0.0 to 1.0; reflects proportion of rubric signals with reliable measurements",
     "signal_summary": {
         "vocal_tension": "float  // 0.0 (relaxed) to 1.0 (tense); from MFCC energy variance and audio emotion arousal",
-        "speech_pace": "float  // syllables per second of actual speech; computed from word timings when available",
+        "speech_pace": "float  // syllables per second from the first word to the last, pauses included; computed from word timings when available",
         "gesture_activity": "float  // variance of wrist and fingertip landmark displacement across the clip",
         "open_gesture_ratio": "float | null  // fraction of hand-detected frames with open-hand configuration; null if hands detected in fewer than 50% of frames",
         "head_nod_frequency": "float  // frequency of vertical head oscillation in Hz, from face landmark Y-coordinates",

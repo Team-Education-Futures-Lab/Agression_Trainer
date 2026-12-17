@@ -88,8 +88,17 @@ _WRIST_INDEX        = 0
 _FINGERTIP_INDICES  = [4, 8, 12, 16, 20]
 _NOSE_TIP_INDEX     = 1
 _FOREHEAD_INDEX     = 10
+_CHIN_INDEX         = 152
 _NOD_SMOOTH_WINDOW  = 5
 _MIN_HAND_DETECTION_RATIO = 0.50
+# Nod band (Hz) searched for head nodding.
+_NOD_BAND_HZ = (0.5, 3.0)
+# Minimum head movement in the nod band, as the standard deviation of the
+# head's vertical position divided by face height (forehead to chin). Below
+# this there is no nodding, only landmark jitter and small movements while
+# talking. A clear nod moves the head about 10-15% of face height; jitter and
+# talking stay around 1%. Check `nod_amplitude` on the debug page to tune it.
+_MIN_NOD_AMPLITUDE = 0.02
 
 # Sample rate expected by opensmile and librosa reconstruction.
 _SAMPLE_RATE = 16_000
@@ -111,6 +120,8 @@ class _SignalThresholds:
     long_silence_threshold:         float
     appropriate_silence_min:        float
     appropriate_silence_max:        float
+    positive_tone_min_confidence:   float
+    negative_tone_min_confidence:   float
 
 
 @dataclass(frozen=True)
@@ -118,6 +129,7 @@ class _LexicalMarkers:
     empathy_phrases:       list[str]
     open_question_phrases: list[str]
     validation_phrases:    list[str]
+    negative_tone_phrases: list[str]
 
 
 def _clamp01(sec: str, key: str, val: object) -> float:
@@ -218,6 +230,9 @@ def _load_analyser_config(path: Path) -> tuple[_SignalThresholds, dict[str, _Lex
             f"less than long_silence_threshold ({long_silence})"
         )
 
+    positive_conf = _clamp01(sec, "positive_tone_min_confidence", _get("positive_tone_min_confidence"))
+    negative_conf = _clamp01(sec, "negative_tone_min_confidence", _get("negative_tone_min_confidence"))
+
     thresholds = _SignalThresholds(
         raised_voice_tension_threshold = raised_voice,
         calm_voice_tension_threshold   = calm_voice,
@@ -231,6 +246,8 @@ def _load_analyser_config(path: Path) -> tuple[_SignalThresholds, dict[str, _Lex
         long_silence_threshold         = long_silence,
         appropriate_silence_min        = silence_min,
         appropriate_silence_max        = silence_max,
+        positive_tone_min_confidence   = positive_conf,
+        negative_tone_min_confidence   = negative_conf,
     )
 
     if not data.get("lexical_markers"):
@@ -241,13 +258,14 @@ def _load_analyser_config(path: Path) -> tuple[_SignalThresholds, dict[str, _Lex
         sec = f"lexical_markers.{language}"
         if not isinstance(lm, dict):
             raise RuntimeError(f"[lexical_markers] must be split per language, e.g. [lexical_markers.nl], in {path}")
-        for key in ("empathy_phrases", "open_question_phrases", "validation_phrases"):
+        for key in ("empathy_phrases", "open_question_phrases", "validation_phrases", "negative_tone_phrases"):
             if key not in lm:
                 raise RuntimeError(f"Missing required key [{sec}].{key} in {path}")
         markers[language] = _LexicalMarkers(
             empathy_phrases       = _phrase_list(sec, "empathy_phrases",       lm["empathy_phrases"]),
             open_question_phrases = _phrase_list(sec, "open_question_phrases", lm["open_question_phrases"]),
             validation_phrases    = _phrase_list(sec, "validation_phrases",    lm["validation_phrases"]),
+            negative_tone_phrases = _phrase_list(sec, "negative_tone_phrases", lm["negative_tone_phrases"]),
         )
 
     return thresholds, markers
@@ -256,7 +274,11 @@ def _load_analyser_config(path: Path) -> tuple[_SignalThresholds, dict[str, _Lex
 def _compile_lexical_patterns(
     markers: dict[str, _LexicalMarkers],
 ) -> dict[str, list[tuple[str, re.Pattern]]]:
-    """Per language: (signal name, whole-phrase pattern) for every configured phrase."""
+    """
+    Per language: (signal name, whole-phrase pattern) for every configured
+    phrase. "negative_tone" patterns are escalating language: they set the
+    response tone, and are not reported as lexical markers.
+    """
     return {
         language: [
             (signal, re.compile(rf"\b{re.escape(phrase)}\b", re.IGNORECASE))
@@ -264,6 +286,7 @@ def _compile_lexical_patterns(
                 ("empathy_phrase", lm.empathy_phrases),
                 ("open_question",  lm.open_question_phrases),
                 ("validation",     lm.validation_phrases),
+                ("negative_tone",  lm.negative_tone_phrases),
             )
             for phrase in phrases
         ]
@@ -297,6 +320,7 @@ class _LandmarkResult:
     total_frame_count:    int
     nod_fft_peak_hz:      float
     notable_signals:      list[str]
+    nod_amplitude:        float = 0.0
 
 
 @dataclass
@@ -311,6 +335,7 @@ class _TranscriptResult:
     syllable_count:      int
     sentiment_raw_label: str
     sentiment_raw_score: float
+    speech_span_s:       float = 0.0
 
 
 @dataclass
@@ -666,13 +691,26 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
             notable.append("no_hands_detected")
 
         # ── Head nod frequency ────────────────────────────────────────────────
+        # The FFT peak alone is not enough: it always lies somewhere in the nod
+        # band, so any face on camera would count as nodding. The head must
+        # also move enough in that band, relative to the size of the face.
         nose_y: list[float] = []
+        face_heights: list[float] = []
         for frame in frames:
             fl = frame.face_landmarks
             if fl and len(fl) > max(_NOSE_TIP_INDEX, _FOREHEAD_INDEX):
                 nose_y.append((fl[_NOSE_TIP_INDEX].y + fl[_FOREHEAD_INDEX].y) / 2.0)
+                if len(fl) > _CHIN_INDEX:
+                    face_heights.append(abs(fl[_CHIN_INDEX].y - fl[_FOREHEAD_INDEX].y))
 
-        nod_fft_peak_hz = _compute_peak_frequency(nose_y, fps=_estimate_fps(frames))
+        fps             = _estimate_fps(frames)
+        nod_fft_peak_hz = _compute_peak_frequency(nose_y, fps=fps)
+        face_height     = float(np.median(face_heights)) if face_heights else 0.0
+        nod_amplitude   = (
+            _band_amplitude(nose_y, fps, *_NOD_BAND_HZ) / face_height
+            if face_height > 0.01 else 0.0
+        )
+        head_nod_frequency = nod_fft_peak_hz if nod_amplitude >= _MIN_NOD_AMPLITUDE else 0.0
 
         # ── Facing ratio ──────────────────────────────────────────────────────
         facing_count = facing_total = 0
@@ -692,13 +730,14 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
         return _LandmarkResult(
             gesture_activity     = gesture_activity,
             open_gesture_ratio   = open_gesture_ratio,
-            head_nod_frequency   = nod_fft_peak_hz,
+            head_nod_frequency   = head_nod_frequency,
             facing_ratio         = facing_ratio,
             hands_detected_ratio = hands_detected_ratio,
             facing_frame_count   = facing_count,
             total_frame_count    = n_frames,
             nod_fft_peak_hz      = nod_fft_peak_hz,
             notable_signals      = notable,
+            nod_amplitude        = nod_amplitude,
         )
 
     # ── Stage C — Transcript Feature Extraction ───────────────────────────────
@@ -710,12 +749,17 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
         duration_s:      float,   # length of the recorded response
         language:        str = "nl",
     ) -> _TranscriptResult:
+        speech_span = 0.0
         if words:
             speech_duration  = sum(max(0.0, w.end - w.start) for w in words)
             silence_duration = max(0.0, duration_s - speech_duration)
             silence_ratio    = float(np.clip(silence_duration / duration_s, 0.0, 1.0))
             syllable_count   = sum(_count_syllables_nl(w.word) for w in words)
-            speech_pace      = float(syllable_count / speech_duration) if speech_duration > 0 else 0.0
+            # Pace over the time from the first word to the last, pauses
+            # included: a calm speaker pauses between sentences, which the
+            # word timings alone (speech_duration) leave out.
+            speech_span      = max(0.0, max(w.end for w in words) - min(w.start for w in words))
+            speech_pace      = float(syllable_count / speech_span) if speech_span > 0 else 0.0
             word_count       = len(words)
         else:
             speech_duration = silence_duration = 0.0
@@ -734,7 +778,8 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
         for category, pattern in self._lexical_patterns.get(language, []):
             if pattern.search(transcript):
                 detected_categories.add(category)
-        lexical_markers = sorted(detected_categories)
+        escalating_language = "negative_tone" in detected_categories
+        lexical_markers     = sorted(detected_categories - {"negative_tone"})
 
         sentiment_raw_label = "neutral"
         sentiment_raw_score = 1.0
@@ -744,9 +789,14 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
                 res                 = self._sentiment_pipeline(transcript[:512])
                 sentiment_raw_label = res[0]["label"]
                 sentiment_raw_score = float(res[0]["score"])
-                response_tone       = _normalise_sentiment_label(sentiment_raw_label)
+                response_tone       = self._confident_tone(
+                    _normalise_sentiment_label(sentiment_raw_label), sentiment_raw_score,
+                )
             except Exception as exc:
                 logger.warning("Sentiment classification failed: %s", exc)
+        # Escalating language is negative whatever the model says.
+        if escalating_language:
+            response_tone = "negative"
 
         return _TranscriptResult(
             speech_pace         = speech_pace,
@@ -759,7 +809,21 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
             syllable_count      = syllable_count,
             sentiment_raw_label = sentiment_raw_label,
             sentiment_raw_score = sentiment_raw_score,
+            speech_span_s       = speech_span,
         )
+
+    def _confident_tone(self, tone: str, score: float) -> str:
+        """
+        The model's tone, or "neutral" when it is not sure enough. The
+        sentiment model is unreliable on Dutch de-escalation language (it calls
+        "Ik hoor dat je boos bent" negative), so only confident labels count.
+        """
+        t = self._thresholds
+        if tone == "negative" and score < t.negative_tone_min_confidence:
+            return "neutral"
+        if tone == "positive" and score < t.positive_tone_min_confidence:
+            return "neutral"
+        return tone
 
     # ── Scorer ────────────────────────────────────────────────────────────────
 
@@ -886,6 +950,7 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
                 "facing_frame_count":   landmark.facing_frame_count,
                 "total_frame_count":    landmark.total_frame_count,
                 "nod_fft_peak_hz":      landmark.nod_fft_peak_hz,
+                "nod_amplitude":        landmark.nod_amplitude,
             },
             "stage_c_transcript_features": {
                 "speech_duration_s":   transcript.speech_duration_s,
@@ -894,6 +959,8 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
                 "syllable_count":      transcript.syllable_count,
                 "sentiment_raw_label": transcript.sentiment_raw_label,
                 "sentiment_raw_score": transcript.sentiment_raw_score,
+                "speech_span_s":       transcript.speech_span_s,
+                "speech_pace":         transcript.speech_pace,
             },
             "scorer": {
                 "detected_signals":    sorted(scorer.detected_signals),
@@ -913,10 +980,13 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
                 "vocal_tension_low":        t.calm_voice_tension_threshold,
                 "speech_pace_high":         t.fast_speech_pace_threshold,
                 "speech_pace_low":          t.measured_pace_threshold,
+                "positive_tone_min_confidence": t.positive_tone_min_confidence,
+                "negative_tone_min_confidence": t.negative_tone_min_confidence,
                 "silence_ratio_high":       t.long_silence_threshold,
                 "silence_ratio_mid_min":    t.appropriate_silence_min,
                 "silence_ratio_mid_max":    t.appropriate_silence_max,
                 "head_nod_frequency_min":   t.nod_frequency_threshold,
+                "nod_amplitude_min":        _MIN_NOD_AMPLITUDE,
                 "facing_ratio_low":         t.turning_away_threshold,
                 "facing_ratio_high":        t.open_posture_threshold,
                 "open_gesture_ratio_low":   t.closed_gesture_threshold,
@@ -928,6 +998,7 @@ class BehaviourAnalyser(BehaviourAnalyserInterface):
                     "empathy_acknowledgements": lm.empathy_phrases,
                     "validation_phrases":       lm.validation_phrases,
                     "open_question_patterns":   lm.open_question_phrases,
+                    "negative_tone_phrases":    lm.negative_tone_phrases,
                 }
                 for language, lm in self._lexical_config.items()
             },
@@ -981,10 +1052,29 @@ def _compute_peak_frequency(values: list[float], fps: float = _NOMINAL_FPS) -> f
         y      = np.convolve(y, kernel, mode="same")
     fft_mag = np.abs(np.fft.rfft(y))
     freqs   = np.fft.rfftfreq(len(y), d=1.0 / fps)
-    mask    = (freqs >= 0.5) & (freqs <= 3.0)
+    mask    = (freqs >= _NOD_BAND_HZ[0]) & (freqs <= _NOD_BAND_HZ[1])
     if not np.any(mask):
         return 0.0
     return float(freqs[mask][np.argmax(fft_mag[mask])])
+
+
+def _band_amplitude(values: list[float], fps: float, lo_hz: float, hi_hz: float) -> float:
+    """
+    Standard deviation of the part of `values` that oscillates between lo_hz
+    and hi_hz: how much the signal moves in that band, in the units of
+    `values`. A slow drift (leaning in) and fast jitter are left out.
+    """
+    if len(values) < 10:
+        return 0.0
+    y = np.array(values, dtype=np.float64)
+    # Remove the straight-line trend first: the FFT treats the signal as
+    # repeating, so a slow lean would otherwise leak into every frequency.
+    x  = np.arange(len(y), dtype=np.float64)
+    y -= np.polyval(np.polyfit(x, y, 1), x)
+    spectrum = np.fft.rfft(y)
+    freqs    = np.fft.rfftfreq(len(y), d=1.0 / fps)
+    spectrum[(freqs < lo_hz) | (freqs > hi_hz)] = 0
+    return float(np.std(np.fft.irfft(spectrum, n=len(y))))
 
 
 def _count_syllables_nl(text: str) -> int:

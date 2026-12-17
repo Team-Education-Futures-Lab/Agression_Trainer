@@ -46,20 +46,23 @@ calm_voice_tension_threshold = 0.35
 
 # speech_pace thresholds  (unit: syllables per second)
 # ─────────────────────────────────────────────────────
-# Speech pace is estimated from Whisper word timings. A pace of ~3.5–4.5 syl/s
-# is typical conversational Dutch. Fast speakers with anxiety tend toward 5–6.
+# Speech pace is the number of syllables divided by the time from the first
+# word to the last (Whisper word timings), so pauses between words and
+# sentences count as part of the pace. Ordinary conversational Dutch measured
+# this way is around 4–5 syl/s; hurried or anxious speech goes above 5.5.
+# Paces between the two thresholds are neutral: neither rewarded nor penalised.
 
 # A pace AT OR ABOVE this value (syl/s) triggers the "fast_speech" escalation
 # signal. A student speaking faster than this is scored negatively.
 # ↑ raise to tolerate faster speech before penalising (more lenient)
 # ↓ lower to penalise moderately fast speech as well
-fast_speech_pace_threshold = 5.0
+fast_speech_pace_threshold = 5.5
 
 # A pace AT OR BELOW this value (syl/s) triggers the "measured_pace"
 # de-escalation signal. Only applied when the student is speaking at all.
 # ↑ raise to credit a wider range of paces as measured_pace
 # ↓ lower to require very slow delivery before measured_pace is credited
-measured_pace_threshold = 3.5
+measured_pace_threshold = 4.0
 
 
 # open_gesture_ratio thresholds
@@ -85,7 +88,9 @@ open_gesture_threshold = 0.60
 # ─────────────────────────────────────────
 # Head nod frequency is estimated from the Y-oscillation of the nose and
 # forehead face mesh landmarks via FFT. A frequency of 0.5–1.0 Hz corresponds
-# to natural nodding in conversation.
+# to natural nodding in conversation. The head must also really move: below a
+# minimum movement (2% of face height, set in behaviour_analyser.py as
+# _MIN_NOD_AMPLITUDE) the frequency is 0 and no nodding is credited.
 
 # A nod frequency AT OR ABOVE this value (Hz) triggers the "active_listening"
 # de-escalation signal.
@@ -140,6 +145,20 @@ appropriate_silence_min = 0.15
 appropriate_silence_max = 0.55
 
 
+# response tone (sentiment model) confidence
+# ──────────────────────────────────────────
+# The sentiment model labels each response positive, neutral or negative with
+# a confidence from 0.0 to 1.0. On Dutch de-escalation language it is often
+# wrong: naming the other person's emotion ("ik hoor dat je boos bent") tends
+# to be labelled negative, usually with a confidence between 0.45 and 0.8.
+# A label below its minimum confidence counts as neutral. Escalating phrases
+# (negative_tone_phrases below) count as negative regardless of the model.
+# ↑ raise to trust the model less (fewer positive_tone / negative_tone signals)
+# ↓ lower to let the model decide more often
+positive_tone_min_confidence = 0.6
+negative_tone_min_confidence = 0.85
+
+
 # ─── Lexical Markers ──────────────────────────────────────────────────────────
 #
 # Plain phrases, per scenario language, used to detect de-escalation language in the student's
@@ -154,6 +173,10 @@ appropriate_silence_max = 0.55
 #   empathy_phrase  — acknowledging or reflecting the other person's experience
 #   open_question   — questions that invite the actor to elaborate
 #   validation      — explicitly affirming the other person's perspective
+#
+# A fourth list, negative_tone_phrases, holds escalating language (orders to
+# calm down, dismissing, swearing). A match makes the response tone negative
+# (the negative_tone signal), whatever the sentiment model says.
 #
 # Each category appears at most once in the scored signals, regardless of how
 # many phrases from that category were matched. Adding more phrases broadens
@@ -177,6 +200,22 @@ empathy_phrases = [
     "ik zie dat",
     "dat moet moeilijk",
     "ik kan me voorstellen",
+    "dat begrijp ik",
+    "begrijp ik",
+    "ik snap",
+    "ik hoor het",
+    "ik luister",
+    "ik ben hier",
+    "ik wil je helpen",
+    "ik wil u helpen",
+    "ik wil je graag helpen",
+    "ik wil u graag helpen",
+    "ik wil begrijpen",
+    "ik wil graag begrijpen",
+    "ik wil wel begrijpen",
+    "met je praten",
+    "met u praten",
+    "dat is vervelend",
 ]
 
 # Open questions — the student invites the actor to say more.
@@ -190,6 +229,14 @@ open_question_phrases = [
     "hoe zit",
     "hoe gaat",
     "wat is er",
+    "vertel",
+    "wat kan ik",
+    "wat zou",
+    "hoe kan ik",
+    "wat heb je nodig",
+    "wat hebt u nodig",
+    "wat heeft u nodig",
+    "wat speelt er",
 ]
 
 # Validation phrases — the student explicitly affirms the actor's perspective.
@@ -201,6 +248,41 @@ validation_phrases = [
     "u heeft gelijk",
     "je hebt gelijk",
     "u hebt gelijk",
+    "dat is oké",
+    "dat is oke",
+    "het is oké",
+    "het is oke",
+    "dat mag best",
+    "dat mag je voelen",
+    "dat is terecht",
+    "daar heb je gelijk in",
+    "daar hebt u gelijk in",
+    "daar heeft u gelijk in",
+]
+
+# Escalating language — ordering calm, dismissing, provoking or swearing.
+negative_tone_phrases = [
+    "rustig maar",
+    "kalm aan",
+    "kalmeer",
+    "doe normaal",
+    "doe even normaal",
+    "doe niet zo moeilijk",
+    "stel je niet aan",
+    "zeur niet",
+    "hou je mond",
+    "houd je mond",
+    "kop dicht",
+    "bek dicht",
+    "wat is jouw probleem",
+    "wat is je probleem",
+    "kom maar op",
+    "rot op",
+    "sukkel",
+    "idioot",
+    "klootzak",
+    "eikel",
+    "mafkees",
 ]
 
 [lexical_markers.en]
@@ -216,6 +298,17 @@ empathy_phrases = [
     "that must be",
     "that must have been",
     "i can imagine",
+    "i'm listening",
+    "i am listening",
+    "i'm here",
+    "i am here",
+    "i want to help",
+    "i'd like to help",
+    "i want to understand",
+    "i'd like to understand",
+    "talk to you",
+    "that's annoying",
+    "that is annoying",
 ]
 
 open_question_phrases = [
@@ -230,6 +323,11 @@ open_question_phrases = [
     "what happened",
     "what is going on",
     "what's going on",
+    "tell me",
+    "what can i",
+    "what would",
+    "what do you need",
+    "what's happening",
 ]
 
 validation_phrases = [
@@ -240,4 +338,26 @@ validation_phrases = [
     "that's fair",
     "you are right",
     "you're right",
+    "that's okay",
+    "that is okay",
+    "it's okay",
+    "it is okay",
+    "that's ok",
+    "it's ok",
+    "you have a point",
+]
+
+negative_tone_phrases = [
+    "calm down",
+    "relax",
+    "chill out",
+    "shut up",
+    "what's your problem",
+    "what is your problem",
+    "get lost",
+    "bring it on",
+    "stop whining",
+    "don't be ridiculous",
+    "idiot",
+    "loser",
 ]
